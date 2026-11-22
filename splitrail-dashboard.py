@@ -160,6 +160,9 @@ def fetch_claude_quota():
         token = oauth["accessToken"]
     except (OSError, ValueError, KeyError):
         return {"error": "找不到 Claude 憑證（~/.claude/.credentials.json）"}
+    if not token:
+        # refresh token 被拒後 CLI 會把兩個 token 清成空字串、expiresAt 設 0（2026-11-22 實測）
+        return {"error": "Claude 登入已失效，請在終端機執行 claude auth login 重新登入"}
     if oauth.get("expiresAt") and time.time() * 1000 > oauth["expiresAt"] - 5 * 60 * 1000:
         refreshed = refresh_claude_token(cred_path)
         if "error" in refreshed:
