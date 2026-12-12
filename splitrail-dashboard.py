@@ -1088,21 +1088,43 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .legend-name { flex: 1; color: #BDBCB9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .legend-amount { font-weight: 500; margin-left: 6px; }
   .empty-note, .unpriced-note { font-size: 12px; color: #9B9A97; text-align: center; padding: 8px 0 10px; }
-  #quota { display: grid; grid-template-columns: 1fr; padding: 4px 18px; }
-  .pool { display: flex; flex-direction: column; min-width: 0; padding: 14px 0; }
-  .pool + .pool { border-top: 1px solid #2E2E31; }
+  #quota { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  #quota.card { background: none; border: 0; padding: 0; }
+  .pool {
+    display: flex; flex-direction: column; min-width: 0; padding: 16px 18px; border-radius: 14px;
+    background: radial-gradient(130% 75% at 50% 0, color-mix(in srgb, var(--c) 13%, transparent), transparent), #1C1C1E;
+  }
   .pool-name { display: flex; align-items: center; font-size: 15px; font-weight: 600; }
   .pool-note { color: #9B9A97; font-size: 11px; margin-top: 2px; }
   .pool-error { color: var(--yellow); font-size: 13px; margin-top: 12px; overflow-wrap: anywhere; }
   .use { margin-top: 14px; }
-  .use-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #BDBCB9; }
-  .use-warn { color: var(--red); white-space: nowrap; }
-  .use-val { font-size: 34px; font-weight: 600; line-height: 1.25; }
+  .use-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: #BDBCB9; }
+  .use-warn { font-size: 13px; min-height: 1.35em; }
+  .use-val { font-weight: 600; line-height: 1.2; }
   .use-val.full { color: var(--red); }
   .use-val.full.breathe { animation: pulse-text 2.4s ease-in-out 2; }
   .use-val.stale { color: #9B9A97; }
-  .use-reset { font-size: 14px; font-weight: 500; margin-top: 8px; }
-  .use-at { font-size: 12px; color: #9B9A97; margin-top: 1px; }
+  .use-reset { font-size: 15px; font-weight: 500; }
+  .use-at { font-size: 12px; color: #9B9A97; }
+  /* 主要額度（5 小時）：圓環；窄螢幕時重置時間在右邊，寬螢幕時在下面 */
+  .use.main { display: flex; align-items: center; gap: 18px; }
+  .ring { position: relative; flex: none; width: 124px; height: 124px; }
+  .ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 9; }
+  .ring-track { stroke: #2E2E31; }
+  .ring-bar { stroke-linecap: round; }
+  .ring-alert.breathe { animation: pulse-bar 2.4s ease-in-out 2; }
+  .intro .ring-bar { animation: ring-grow .5s ease-out both; }
+  @keyframes ring-grow { from { stroke-dasharray: 0 100; } }
+  .ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .ring .use-val { font-size: 30px; }
+  .ring .use-val.stale { font-size: 20px; }
+  .ring .use-label { font-size: 12px; }
+  /* 次要額度（每週）：數字與長條 */
+  .use.sub .use-val { font-size: 24px; }
+  .use.sub .use-val:not(.full, .stale) { color: #F0EFED; }
+  .use.sub .use-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; margin-top: 6px; }
+  .use.sub .use-reset { font-size: 13px; }
   .more {
     display: flex; align-items: center; justify-content: center; gap: 6px; align-self: center; justify-self: center;
     padding: 6px 14px; border: none; border-radius: 7px; background: none; color: #BDBCB9; font: inherit; font-size: 13px; cursor: pointer;
@@ -1130,7 +1152,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .track .seg { height: 100%; flex: none; }
   .track .seg.cached { opacity: .45; }
   .prov-head { display: flex; align-items: center; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
-  .use .bar { margin-top: 4px; }
+  .use .bar { margin-top: 4px; height: 7px; border-radius: 4px; }
+  .use .fill { border-radius: 4px; }
   .bar { position: relative; background: #2E2E31; border-radius: 3px; height: 5px; }
   .bar.full { background: var(--red); }
   .bar .fill { height: 100%; border-radius: 3px; }
@@ -1143,7 +1166,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   @keyframes roll-out { from { transform: none; } to { transform: translateY(calc(var(--from) * -1)); } }
   @media (prefers-reduced-motion: reduce) {
     .intro .donut-mask { display: none; animation: none; }
-    .intro .bar .fill, .intro .track .seg, .intro .trend svg rect,
+    .intro .ring-bar, .intro .bar .fill, .intro .track .seg, .intro .trend svg rect,
     .breathe { animation: none !important; }
     #arcs circle, .legend-item { transition: none; }
   }
@@ -1182,8 +1205,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   @media (min-width: 700px) and (max-width: 1099px) {
     .stack { max-width: 900px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
     #quota, .more, .footer { grid-column: 1 / -1; }
-    #quota { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-    .pool:nth-child(2) { border-top: none; }
+    #quota { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   /* 寬螢幕一頁呈現：左欄總花費，右邊每家工具一欄；窄螢幕維持單欄 */
   /* 卡片撐滿視窗高度、收合內容直接展開，趨勢圖吃掉剩餘高度；內容超過一頁時才捲動 */
@@ -1196,18 +1218,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       /* 第 1 列為額度、第 2 列為明細按鈕；第 3~6 列給工具卡片的標題／額度區／趨勢圖／花費區共用（subgrid）；最後一列是頁尾 */
       grid-template-rows: auto auto auto auto 1fr auto auto; min-height: calc(100vh - 16px);
     }
-    #quota { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; }
-    .pool { padding: clamp(14px, 3vh, 30px) 24px; }
-    .pool + .pool { border-top: none; border-left: 1px solid #2E2E31; }
+    #quota { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .pool { padding: clamp(14px, 3vh, 28px) 22px; }
     .pool-name { font-size: 16px; }
-    .use { flex: 1; display: flex; flex-direction: column; justify-content: center; margin-top: 0; }
-    .use-val { font-size: clamp(40px, 9vh, 88px); }
-    .use .bar { height: 6px; }
-    .use-reset { font-size: clamp(15px, 2.8vh, 20px); margin-top: 10px; }
-    .use-at { font-size: 13px; }
+    .use.main { flex: 1; flex-direction: column; justify-content: center; gap: 8px; margin-top: 4px; text-align: center; }
+    .ring { width: min(100%, clamp(150px, 34vh, 330px)); height: auto; aspect-ratio: 1; container-type: inline-size; }
+    .ring .use-val { font-size: 25cqw; }
+    .ring .use-val.stale { font-size: 15cqw; }
+    .ring .use-label { font-size: 13px; }
+    .use.main .use-reset { font-size: clamp(18px, 3.4vh, 26px); }
+    .use.main .use-at { font-size: 13px; }
+    .use.sub { margin-top: 8px; }
+    .use.sub .use-val { font-size: clamp(24px, 4.6vh, 38px); }
+    .use.sub .use-reset { font-size: 14px; }
     .stack:not(.open) { grid-template-rows: 1fr auto auto; row-gap: 6px; }
     .stack.open { min-height: 0; }
-    .stack.open .use { padding: 12px 0; }
+    .stack.open .ring { width: 170px; }
     .more { grid-column: 1 / -1; }
     .footer { grid-column: 1 / -1; padding: 0; }
     #spendCard { grid-row: 3 / span 4; }
@@ -1467,7 +1493,7 @@ function pace(w, now) {
   if (proj <= 90) {
     r.hover = `照目前速度，重置時約剩 ${Math.round(100 - proj)}%`;
   } else if (100 - proj >= 1) {
-    Object.assign(r, { color: YELLOW,
+    Object.assign(r, { color: YELLOW, note: `重置時約用到 ${Math.round(proj)}%`,
       hover: `照目前速度，重置時約用掉 ${Math.round(proj)}%` });
   } else {
     const start = reset - L;
@@ -1495,24 +1521,35 @@ function quotaPools(providers) {
   });
 }
 
-function useHtml(pool, { w, label }, now) {
+function useHtml(pool, { w, label }, now, i) {
   const r = pace(w, now), full = r.u >= 99.5 && !r.stale, key = esc(`${pool.name}/${label}`);
-  const alert = full ? ` data-alert="${key}"` : "";
-  return `<div class="use" title="${esc(r.hover)}">
-    <div class="use-label"><span>${esc(label)}已用</span><span class="use-warn">${r.stale ? "" : esc(r.note)}</span></div>
-    <div class="use-val${full ? " full" : ""}${r.stale ? " stale" : ""}" data-num="${key}"${alert}>${r.stale ? "待更新" : Math.round(r.u) + "%"}</div>
-    <div class="bar"${alert}><div class="fill" style="width:${r.stale ? 0 : r.u}%;background:${r.color}"></div></div>
-    <div class="use-reset">${esc(r.resetText)}</div>
-    <div class="use-at">${esc(r.resetAt) || "&nbsp;"}</div>
+  const alert = full ? ` data-alert="${key}"` : "", used = r.stale ? 0 : r.u;
+  const color = r.color === BLUE ? pool.color : r.color;  // 正常用各家識別色，警示才變黃／紅
+  const val = `<div class="use-val${full ? " full" : ""}${r.stale ? " stale" : ""}" data-num="${key}"${alert}>${r.stale ? "待更新" : Math.round(r.u) + "%"}</div>`;
+  const warn = `<div class="use-warn" style="color:${r.color}">${r.stale ? "" : esc(r.note)}</div>`;
+  const reset = `<div class="use-reset">${esc(r.resetText)}</div>`, at = `<div class="use-at">${esc(r.resetAt) || "&nbsp;"}</div>`;
+  if (i === 0) return `<div class="use main" title="${esc(r.hover)}">
+    <div class="ring">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-track" cx="60" cy="60" r="54"></circle>${
+        used > 0 ? `<g class="ring-alert"${alert}><circle class="ring-bar" cx="60" cy="60" r="54" pathLength="100" stroke="${color}" stroke-dasharray="${used} 100"></circle></g>` : ""}</svg>
+      <div class="ring-text">${val}<div class="use-label">${esc(label)}已用</div></div>
+    </div>
+    <div>${warn}${reset}${at}</div>
+  </div>`;
+  return `<div class="use sub" title="${esc(r.hover)}">
+    ${warn}
+    <div class="use-label"><span>${esc(label)}已用</span>${val}</div>
+    <div class="bar"${alert}><div class="fill" style="width:${used}%;background:${color}"></div></div>
+    <div class="use-foot">${reset}${at}</div>
   </div>`;
 }
 
 function renderQuota() {
   const now = Date.now();
-  document.getElementById("quota").innerHTML = quotaPools(DATA.providers).map(pool => `<div class="pool">
+  document.getElementById("quota").innerHTML = quotaPools(DATA.providers).map(pool => `<div class="pool" style="--c:${pool.color}">
     <div class="pool-name"><span class="dot" style="background:${pool.color}"></span>${esc(pool.name)}</div>
     ${pool.note ? `<div class="pool-note">${esc(pool.note)}</div>` : ""}
-    ${pool.error ? `<div class="pool-error">${esc(pool.error)}</div>` : pool.windows.map(x => useHtml(pool, x, now)).join("")}
+    ${pool.error ? `<div class="pool-error">${esc(pool.error)}</div>` : pool.windows.map((x, i) => useHtml(pool, x, now, i)).join("")}
   </div>`).join("");
 }
 
