@@ -27,7 +27,7 @@ Claude／Codex 的額度重置券在 48 小時內到期時，同一行右側會�
   壓縮的舊紀錄需有 zstd 解壓支援（Python 3.14+、`zstandard` 套件或 PATH 上的 `zstd`），缺少時會提示近 30 天可能少算。
 - **Antigravity**：自行讀 `~/.gemini/antigravity*/conversations`（CLI、IDE、App 都算）。splitrail 3.10.1
   把 token 欄位解讀錯誤且只讀 CLI，數字不可用。
-- 單價寫在 `splitrail-dashboard.py` 的 `CODEX_PRICES`／`GEMINI_PRICES`，依官方價目頁核對（2026-09-28、2026-12-12）；
+- 單價寫在 `splitrail-dashboard.py` 的 `CODEX_PRICES`／`GEMINI_PRICES`，依官方價目頁核對（2026-09-28、2026-12-12、2026-12-13）；
   `codex-auto-review` 紀錄裡沒有實際模型，依推定以 gpt-5.5 計價。
 
 系統需求、逐項測試步驟、疑難排解與安全須知見 [docs/環境與測試說明.md](docs/環境與測試說明.md)。

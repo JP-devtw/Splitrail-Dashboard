@@ -40,6 +40,21 @@ class TestCodexPricing(unittest.TestCase):
         cost = dash.codex_event_cost("gpt-6.2-sol-fast", 200_000, 0, 100_000, True)
         self.assertAlmostEqual(cost, 2.8, places=6)
 
+    def test_gpt_6_luna_and_gpt_6_3_astra_pricing(self):
+        # Each request has 100K cached input tokens and 100K output tokens.
+        # Expected USD for GPT-6 Luna and GPT-6.3 Astra, respectively.
+        cases = (
+            ("standard", 200_000, False, 0.061, 4.84),
+            ("at threshold", 272_000, False, 0.0682, 5.416),
+            ("above threshold", 272_001, False, 0.1114002, 8.832016),
+            ("fast", 200_000, True, 0.122, 9.68),
+        )
+        for scenario, inp, is_fast, luna_cost, astra_cost in cases:
+            for model, expected in (("gpt-6-luna", luna_cost), ("gpt-6.3-astra", astra_cost)):
+                with self.subTest(model=model, scenario=scenario):
+                    cost = dash.codex_event_cost(model, inp, 100_000, 100_000, is_fast)
+                    self.assertAlmostEqual(cost, expected, places=10)
+
 
 class TestGeminiPricing(unittest.TestCase):
     def test_neon_and_carbon_canonical(self):
