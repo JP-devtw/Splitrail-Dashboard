@@ -18,6 +18,7 @@ import threading
 import sys
 import datetime
 import glob
+import io
 import sqlite3
 import time
 import urllib.error
@@ -638,6 +639,7 @@ def build_providers(data, today, quotas=None):
             "color": COLORS.get(name, DEFAULT_COLOR),
             "spend": spend,
             "trend": trend,
+            "warning": by_name[name].get("warning", ""),
             "quota": (quotas[name] if quotas and name in quotas
                       else QUOTA_FETCHERS[name]() if name in QUOTA_FETCHERS else None),
         })
@@ -934,6 +936,50 @@ def _codex_usage(u):
             ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens")}
 
 
+def _decompress_codex_session(path):
+    """解壓到記憶體；外部程式逾時時由 subprocess.run 結束並回收。"""
+    try:
+        from compression import zstd
+    except ImportError:
+        pass
+    else:
+        try:
+            with open(path, "rb") as f:
+                return zstd.decompress(f.read())
+        except (zstd.ZstdError, EOFError):
+            pass
+
+    try:
+        import zstandard
+    except ImportError:
+        pass
+    else:
+        try:
+            with open(path, "rb") as f:
+                remaining = f.read()
+            frames = []
+            decoder = zstandard.ZstdDecompressor()
+            while remaining:
+                frame = decoder.decompressobj()
+                frames.append(frame.decompress(remaining))
+                if not frame.eof:
+                    raise EOFError("Zstandard frame is incomplete")
+                remaining = frame.unused_data
+            if frames:
+                return b"".join(frames)
+        except (zstandard.ZstdError, EOFError):
+            pass
+
+    executable = shutil.which("zstd")
+    if executable is None:
+        raise FileNotFoundError("zstd")
+    return subprocess.run(
+        [executable, "-dc", "--", os.path.abspath(path)], check=True, timeout=30,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout
+
+
 def parse_codex_session(path):
     """讀一個 Codex session 檔，回傳 (是否為子 session, [(累計值簽章, 日期, 模型, input, cached, output, reasoning, is_fast)])。
 
@@ -945,10 +991,10 @@ def parse_codex_session(path):
     events = []
     prev_totals, current_model, is_fast, is_child, saw_meta = None, None, False, False, False
     markers = ('"turn_context"', '"session_meta"', '"thread_settings_applied"', '"token_count"')
-    try:
+    if path.endswith(".zst"):
+        f = io.TextIOWrapper(io.BytesIO(_decompress_codex_session(path)), encoding="utf-8", errors="replace")
+    else:
         f = open(path, encoding="utf-8", errors="replace")
-    except OSError:
-        return False, events
     with f:
         for line in f:
             if not any(m in line for m in markers):
@@ -1008,27 +1054,139 @@ def parse_codex_session_cached(path):
     """同 parse_codex_session，但檔案沒變動（修改時間與大小相同）就沿用上次的結果。"""
     sig = _file_sig(path)
     cached = _CODEX_SESSION_CACHE.get(path)
-    if cached and cached[0] == sig:
+    if sig[0] is not None and cached and cached[0] == sig:
         return cached[1]
     result = parse_codex_session(path)
-    _CODEX_SESSION_CACHE[path] = (sig, result)
+    if sig[0] is not None:
+        _CODEX_SESSION_CACHE[path] = (sig, result)
     return result
 
 
-def codex_events():
+def _codex_cache_path():
+    return os.path.join(SCRIPT_DIR, "splitrail-codex-cache.json")
+
+
+def load_codex_cache():
+    try:
+        with open(_codex_cache_path(), encoding="utf-8") as f:
+            saved = json.load(f)
+        if saved["script"] != repr(_file_sig(os.path.abspath(__file__))):
+            return {}
+        cache = {}
+        for path, (sig, (is_child, records)) in saved["files"].items():
+            if not (path.endswith(".jsonl.zst") and isinstance(sig, str)
+                    and type(is_child) is bool and isinstance(records, list)):
+                return {}
+            events = []
+            for signature, day, model, inp, cached, out, reasoning, fast in records:
+                if not isinstance(model, str) or type(fast) is not bool:
+                    return {}
+                if any(type(n) is not int for n in (inp, cached, out, reasoning)):
+                    return {}
+                if signature is not None:
+                    if not isinstance(signature, list) or any(
+                        not isinstance(k, str) or type(v) is not int for k, v in signature
+                    ):
+                        return {}
+                    signature = tuple((k, v) for k, v in signature)
+                events.append((signature, datetime.date.fromisoformat(day), model, inp, cached, out, reasoning, fast))
+            cache[path] = (sig, (is_child, events))
+        return cache
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError):
+        return {}
+
+
+def save_codex_cache(cache):
+    path = _codex_cache_path()
+    files = {
+        name: (sig, (is_child, [(signature, day.isoformat(), *rest) for signature, day, *rest in events]))
+        for name, (sig, (is_child, events)) in cache.items()
+    }
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                         dir=os.path.dirname(os.path.abspath(path)),
+                                         prefix=os.path.basename(path) + ".", suffix=".tmp") as f:
+            temp_path = f.name
+            json.dump({"script": repr(_file_sig(os.path.abspath(__file__))), "files": files}, f, ensure_ascii=False)
+        os.replace(temp_path, path)
+    except OSError:
+        pass
+
+
+def _parse_compressed_codex_session(path):
+    try:
+        return parse_codex_session(path)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        return None
+
+
+def codex_read_warning(failures, today):
+    cutoff = today - datetime.timedelta(days=29)
+    count = 0
+    for path in failures:
+        match = re.match(r"rollout-(\d{4}-\d{2}-\d{2})(?:T|[.-]|$)", os.path.basename(path))
+        try:
+            day = datetime.date.fromisoformat(match[1]) if match else None
+        except ValueError:
+            day = None
+        count += day is None or day >= cutoff
+    return f"有 {count} 個舊紀錄讀不到，近 30 天可能少算" if count else ""
+
+
+def codex_events(*, failures=None):
     """所有 Codex 回合，跨檔案去重後回傳 [(日期, 模型, input, cached, output, reasoning, is_fast)] 與對話數。
 
     sessions 與 archived_sessions 以檔名去重；同一個累計值簽章只算第一次出現，先處理一般 session 再處理子 session，
     讓重播的用量歸給父 session（模型資訊也是父 session 的）。
     """
     home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
-    files = {}
+    files, compressed = {}, set()
     for sub in ("sessions", "archived_sessions"):  # sessions 優先
-        for path in glob.glob(os.path.join(home, sub, "**", "*.jsonl"), recursive=True):
-            files.setdefault(os.path.basename(path), path)
-    parsed = sorted((parse_codex_session_cached(path) for path in sorted(files.values())), key=lambda r: r[0])
+        for extension in ("*.jsonl", "*.jsonl.zst"):  # 同一目錄內優先採用未壓縮紀錄
+            for path in glob.glob(os.path.join(home, sub, "**", extension), recursive=True):
+                files.setdefault(os.path.basename(path).removesuffix(".zst"), path)
+                if path.endswith(".zst"):
+                    compressed.add(path)
+
+    previous = load_codex_cache()
+    cache = {path: entry for path, entry in previous.items() if path in compressed}
+    parsed, pending = {}, []
+    for path in sorted(files.values()):
+        source = path
+        if not source.endswith(".zst"):
+            try:
+                parsed[path] = parse_codex_session_cached(source)
+                continue
+            except FileNotFoundError:
+                source += ".zst"  # 列檔後可能剛好被 Codex 壓縮
+                if not os.path.isfile(source):
+                    continue
+            except OSError:
+                continue
+        sig = repr(_file_sig(source))
+        cached = cache.get(source)
+        if cached and cached[0] == sig:
+            parsed[path] = cached[1]
+        else:
+            pending.append((path, source, sig))
+
+    if pending:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = pool.map(_parse_compressed_codex_session, (source for _, source, _ in pending))
+            for (path, source, sig), result in zip(pending, results):
+                if result is None:
+                    cache.pop(source, None)
+                    if failures is not None:
+                        failures.append(source)
+                    continue
+                parsed[path] = result
+                if sig == repr(_file_sig(source)):
+                    cache[source] = (sig, result)
+    if cache != previous:
+        save_codex_cache(cache)
+
     seen, out, conversations = set(), [], 0
-    for _is_child, events in parsed:
+    for _is_child, events in sorted((parsed[path] for path in sorted(parsed)), key=lambda r: r[0]):
         kept = 0
         for signature, *event in events:
             if signature is not None:
@@ -1041,9 +1199,9 @@ def codex_events():
     return out, conversations
 
 
-def scan_codex_daily():
+def scan_codex_daily(*, failures=None):
     """回傳 (daily, 對話數)，daily 與 splitrail daily_stats 同形狀。"""
-    events, conversations = codex_events()
+    events, conversations = codex_events(failures=failures)
     daily = {}
     for day, model, inp, cached, out, reasoning, is_fast in events:
         cost = codex_event_cost(model, inp, cached, out, is_fast)
@@ -1090,16 +1248,18 @@ def fill_claude_costs(data):
                 stats["costCents"] = stats.get("costCents", 0) + cost * 100
 
 
-def replace_analyzer_daily(data, name, daily, conversations):
-    """用自己算的每日資料取代 splitrail 對某個工具的結果（沒有紀錄時整個移除，不留錯的數字）。"""
+def replace_analyzer_daily(data, name, daily, conversations, *, warning=""):
+    """用自己算的每日資料取代 splitrail 的結果；有資料或讀取警示才留卡片。"""
     stats = data.get("analyzer_stats", [])
     entry = {"analyzer_name": name, "daily_stats": daily, "num_conversations": conversations}
+    if warning:
+        entry["warning"] = warning
     pos = next((i for i, a in enumerate(stats) if a.get("analyzer_name") == name), None)
     if pos is None:
         stats.append(entry)
     else:
         stats[pos] = entry  # 原地替換，保持工具的顯示順序
-    if not daily:
+    if not daily and not warning:
         stats.remove(entry)
     data["analyzer_stats"] = stats
 
@@ -1344,6 +1504,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .track .seg { height: 100%; flex: none; }
   .track .seg.cached { opacity: .45; }
   .prov-head { display: flex; align-items: center; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+  .prov-name { white-space: nowrap; }
+  .prov-warning { margin-left: auto; padding-left: 6px; color: var(--yellow); font-size: 11px; line-height: 1.15; font-weight: 400; }
   .use .bar { margin-top: 4px; height: 7px; border-radius: 4px; }
   .use .fill { border-radius: 4px; }
   .bar { position: relative; background: #2E2E31; border-radius: 3px; height: 5px; }
@@ -1493,6 +1655,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack.open .tabs { margin-bottom: 6px; }
     .stack.open .trend { min-height: 28px; margin-bottom: 4px; }
     .stack.open .expand { margin-top: 4px; padding-top: 4px; }
+  }
+  @media (min-width: 1280px) and (max-height: 600px) {
+    .stack.open:has(.prov-warning) { row-gap: 3px; }
   }
 </style>
 </head>
@@ -2095,8 +2260,9 @@ function renderProviders() {
     const card = document.createElement("section");
     card.className = "card";
     card.innerHTML = `
-      <div class="prov-head"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${
-        p.quota && p.quota.plan ? `<span class="plan">${esc(p.quota.plan)}</span>` : ""}</div>
+      <div class="prov-head"><span class="dot" style="background:${p.color}"></span><span class="prov-name">${esc(p.name)}</span>${
+        p.quota && p.quota.plan ? `<span class="plan">${esc(p.quota.plan)}</span>` : ""}${
+        p.warning ? `<span class="prov-warning">${esc(p.warning)}</span>` : ""}</div>
       <div class="meters">${breakdownHtml(p) + grantsHtml(p)}</div>
       ${trendHtml(p)}
       <button class="caret" data-expand="prov${i}"><span>顯示更多</span><span class="chev">▾</span></button>
@@ -2200,21 +2366,26 @@ LOOP_SECONDS = 300  # --loop 的更新間隔，與網頁的自動重新載入間
 
 
 def generate(want_html, out_path, open_browser, stamp=None):
+    codex_failures = []
     # 各步驟互不相依，同時跑：splitrail 是外部程式、額度查詢是網路請求，等待時不佔 Python
     with concurrent.futures.ThreadPoolExecutor() as pool:
         splitrail_job = pool.submit(run_splitrail)
         antigravity_job = pool.submit(scan_antigravity_daily)
-        codex_job = pool.submit(scan_codex_daily)
+        codex_job = pool.submit(scan_codex_daily, failures=codex_failures)
         quota_jobs = {name: pool.submit(f) for name, f in QUOTA_FETCHERS.items()} if want_html else {}
         data = splitrail_job.result()  # splitrail 失敗時的 sys.exit 會在這裡重新拋出，行為同以前
         fill_claude_costs(data)
         replace_analyzer_daily(data, "Antigravity CLI", *antigravity_job.result())
-        replace_analyzer_daily(data, "Codex CLI", *codex_job.result())
+        codex_daily = codex_job.result()
         quotas = {name: job.result() for name, job in quota_jobs.items()}
     now = datetime.datetime.now()
     today = now.date()
+    warning = codex_read_warning(codex_failures, today)
+    replace_analyzer_daily(data, "Codex CLI", *codex_daily, warning=warning)
     rows = summarize(data, today)
     print_table(rows, today)
+    if warning and not want_html:
+        print(warning)
 
     if want_html:
         providers = build_providers(data, today, quotas)
