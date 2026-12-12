@@ -161,3 +161,158 @@ class TestAntigravityDiskCache(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDashboardRegressions(unittest.TestCase):
+    def render(self, page, now, protocol="http:", metric="cost"):
+        import json
+        import subprocess
+
+        script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+        harness = """
+const vm = require("node:vm");
+const input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+const elements = new Map();
+const element = () => ({
+  children: [], dataset: {}, style: {}, textContent: "", innerHTML: "",
+  classList: { toggle() {}, contains() { return false; } },
+  setAttribute() {}, addEventListener() {}, closest() { return null; },
+  appendChild(child) { this.children.push(child); }, querySelector() { return element(); },
+});
+const get = id => {
+  if (!elements.has(id)) elements.set(id, element());
+  return elements.get(id);
+};
+let refresh;
+vm.runInNewContext(input.script, {
+  Date: class extends Date { static now() { return Date.parse(input.now); } },
+  document: { getElementById: get, querySelector: get, querySelectorAll: () => [], createElement: element,
+              createElementNS: element, timeline: { currentTime: 0 } },
+  localStorage: { getItem: () => null },
+  sessionStorage: { getItem: key => key === "splitrail_intro" ? "1" : null },
+  matchMedia: () => ({ matches: true }), setInterval(fn) { refresh = fn; },
+  location: { protocol: input.protocol }, fetch: () => new Promise(() => {}),
+});
+refresh();
+get("metric").value = input.metric;
+get("metric").onchange();
+console.log(JSON.stringify({
+  quota: get("quota").innerHTML, warning: get("snapshotNotice").textContent,
+  tabs: get("tabs").children.map(el => el.textContent),
+  amount: get("centerAmount").textContent,
+  spend: get("providerCards").children.map(el => el.innerHTML).join(""),
+}));
+"""
+        run = subprocess.run(
+            ["node", "-e", harness], input=json.dumps(dict(script=script, now=now, protocol=protocol, metric=metric)),
+            encoding="utf-8", capture_output=True, env={**os.environ, "TZ": "UTC"},
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    # A full quota must stay visible until the exact reset, so dispatch cannot resume early.
+    def test_quota_still_full_29_seconds_before_reset(self):
+        day = datetime.date(2026, 1, 2)
+        windows = [{"label": label, "pct": 100, "secs": seconds, "resets_at": "2026-01-02T00:10:29Z"}
+                   for label, seconds in (("5 小時", 18000), ("每週", 604800))]
+        providers = dash.build_providers({"analyzer_stats": [{"analyzer_name": "Codex CLI"}]}, day,
+                                         {"Codex CLI": {"windows": windows}})
+        page = dash.build_html(providers, "2026-01-02 00:10")
+        quota = self.render(page, "2026-01-02T00:10:00Z")["quota"]
+        self.assertRegex(quota, r'use-val[^>]*>100%')
+        self.assertEqual(quota.count("不到 1 分鐘後重置"), 2)
+        self.assertIn('class="ring-bar"', quota)
+        self.assertIn("width:100%", quota)
+        quota = self.render(page, "2026-01-02T00:10:29Z")["quota"]
+        self.assertEqual(quota.count("已重置"), 2)
+
+    # Yesterday's spend needs its own date while a newer snapshot is pending.
+    def test_snapshot_dates_and_warning(self):
+        page = dash.build_html([], "2026-01-02 21:00", "saved")
+        server = self.render(page, "2026-01-03T00:01:00Z")
+        self.assertEqual(server["tabs"][:2], ["01-02", "01-01"])
+        self.assertEqual(server["warning"], "這是 01-02 21:00 的資料，正在等新資料")
+        file = self.render(page, "2026-01-03T00:01:00Z", "file:")
+        self.assertEqual(file["warning"], "這是 01-02 21:00 的資料")
+        fresh = self.render(page, "2026-01-02T21:10:00Z")
+        self.assertEqual(fresh["tabs"][:2], ["今天", "昨天"])
+        self.assertEqual(fresh["warning"], "")
+
+    # Incompatible or malformed snapshots must fall through to the initial refresh.
+    def test_saved_page_rejects_changed_script_and_invalid_providers(self):
+        import io
+
+        page = dash.build_html([], "2026-01-02 21:00")
+        with mock.patch.object(dash, "open", return_value=io.StringIO(page), create=True), \
+                mock.patch.object(dash, "_file_sig", return_value=[(0, 0)]):
+            self.assertTrue(dash.load_saved_page("snapshot.html") is None)
+        page = dash.build_html(None, "2026-01-02 21:00")
+        with mock.patch.object(dash, "open", return_value=io.StringIO(page), create=True):
+            self.assertTrue(dash.load_saved_page("snapshot.html") is None)
+
+    # A sub-cent charge still contributes to the per-million rate and model breakdown.
+    def test_sub_cent_cost_stays_priced(self):
+        models = {
+            "gpt-6.2-sol": {"cost": 0.004, "inputTokens": 2000, "outputTokens": 0, "cachedTokens": 0},
+            "unknown-model": {"cost": 0, "inputTokens": 1000, "outputTokens": 0, "cachedTokens": 0},
+        }
+        today, data = TestBuildProvidersUnpriced()._make_data(models)
+        providers = dash.build_providers(data, today, {"Codex CLI": None})
+        spend = providers[0]["spend"]["today"]
+        self.assertAlmostEqual(spend["cost"], 0.004)
+        self.assertAlmostEqual(spend["models"][0]["raw_cost"], 0.004)
+        page = dash.build_html(providers, today.isoformat() + " 21:00")
+        result = self.render(page, today.isoformat() + "T21:00:00Z", metric="cpm")
+        self.assertEqual(result["amount"], "$2.00")
+        self.assertIn("$0.00＋ · 3.0K tokens", result["spend"])
+        self.assertIn('gpt-6.2-sol</span><span>$0.00', result["spend"])
+
+    # Claude effort variants share their family's prices, including cached input.
+    def test_antigravity_claude_prices(self):
+        day = datetime.date(2026, 1, 2)
+        for family, prices in (("opus", (4, 20, 0.2)), ("sonnet", (2, 10, 0.1))):
+            model = f"claude-{family}-5-5"
+            for effort in ("low", "medium", "high"):
+                with self.subTest(family=family, effort=effort):
+                    self.assertEqual(dash.gemini_canonical(f"{model}-{effort}", ""), model)
+                    self.assertEqual(dash.gemini_canonical("unknown", f"Claude {family.title()} 5.5 ({effort.title()})"), model)
+            for i, expected in enumerate(prices):
+                tokens = [0, 0, 0]
+                tokens[i] = 1_000_000
+                with self.subTest(family=family, token_type=i):
+                    self.assertEqual(dash.gemini_cost(model, day, *tokens), expected)
+        self.assertNotIn("claude-opus-5-5", dash.CLAUDE_FALLBACK_PRICES)
+
+    # No inferred price should be applied to GPT OSS usage in the Antigravity feed.
+    def test_antigravity_gpt_oss_stays_unpriced(self):
+        model = dash.gemini_canonical("gpt-oss-120b-medium", "")
+        day = datetime.date(2026, 1, 2)
+        self.assertIsNone(dash.gemini_cost(model, day, 1000, 500, 0))
+        records = [(day, model, 1000, 500, 0)]
+        with mock.patch.object(dash, "_ANTIGRAVITY_DB_CACHE", {}), \
+                mock.patch.object(dash, "load_antigravity_cache", return_value={}), \
+                mock.patch.object(dash, "save_antigravity_cache"), \
+                mock.patch.object(dash.glob, "glob", return_value=["sample.db"]), \
+                mock.patch.object(dash, "parse_antigravity_db", return_value=records):
+            daily, count = dash.scan_antigravity_daily()
+        data = {}
+        dash.replace_analyzer_daily(data, "Antigravity CLI", daily, count)
+        spend = dash.build_providers(data, day, {"Antigravity CLI": None})[0]["spend"]["today"]
+        self.assertTrue(spend["models"][0]["unpriced"])
+        self.assertEqual(spend["unpriced_tokens"], 1500)
+
+    # Independent processes need distinct staging paths to avoid corrupting a shared cache.
+    def test_cache_temp_path_is_process_specific(self):
+        path = "splitrail-cache.json"
+        with mock.patch.object(dash, "_antigravity_cache_path", return_value=path), \
+                mock.patch.object(dash.os, "getpid", side_effect=[101, 202]), \
+                mock.patch.object(dash, "open", mock.mock_open(), create=True) as opened, \
+                mock.patch.object(dash.os, "replace") as replace:
+            dash.save_antigravity_cache({})
+            dash.save_antigravity_cache({})
+        candidates = [call.args[0] for call in opened.call_args_list]
+        self.assertEqual(len(set(candidates)), 2)
+        for candidate, pid in zip(candidates, (101, 202)):
+            self.assertTrue(candidate.startswith(path))
+            self.assertIn(str(pid), candidate)
+        self.assertEqual(replace.call_args_list, [mock.call(candidate, path) for candidate in candidates])

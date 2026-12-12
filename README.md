@@ -3,6 +3,8 @@
 彙總 Claude Code／Codex CLI／Antigravity CLI 三家 AI coding 工具的用量，產出仿
 [OpenUsage](https://www.openusage.ai/) 風格的視覺化網頁：首頁只放每個額度池的 5 小時／每週已用比例與重置時間（照目前速度會提前用完時以紅字提醒）；按「費用與用量明細」再展開總花費甜甜圈（可切換費用／每百萬 token 費用／Token 數）、近 30 天用量趨勢、分模型花費明細（無單價的模型會標示「未計價」，不計入金額）。
 
+資料超過 10 分鐘時，額度卡上方會顯示資料時間。資料跨日後，費用明細的「今天」和「昨天」會顯示該份資料對應的日期。
+
 ![儀表板截圖（示範資料）](docs/screenshot.png)
 
 **訂閱額度直接查官方用量 API**，不需要另外開程式：Claude 用 Claude Code CLI 的

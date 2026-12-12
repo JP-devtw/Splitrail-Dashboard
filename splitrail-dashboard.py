@@ -494,24 +494,25 @@ def build_providers(data, today, quotas=None):
                 p["out"] += s.get("outputTokens", 0)
                 p["cached"] += s.get("cachedTokens", 0)
                 for model, m in (day.get("model_stats") or {}).items():
-                    agg = p["models"].setdefault(model, {"cost": 0.0, "tokens": 0})
+                    agg = p["models"].setdefault(model, {"cost": 0.0, "tokens": 0, "priced": False})
                     agg["cost"] += m.get("cost", 0)
                     agg["tokens"] += m.get("inputTokens", 0) + m.get("outputTokens", 0) + m.get("cachedTokens", 0)
-            p["cost"] = round(p["cost"], 2)
+                    agg["priced"] |= m.get("priced", bool(m.get("cost", 0)))
             p["tokens"] = p["in"] + p["out"] + p["cached"]
             models_list = []
             unpriced_tokens = 0
             for k, v in p["models"].items():
-                unpriced = (v["cost"] == 0 and v["tokens"] > 0)
+                unpriced = not v["priced"] and v["tokens"] > 0
                 if unpriced:
                     unpriced_tokens += v["tokens"]
                 models_list.append({
                     "name": k,
-                    "cost": round(v["cost"], 2),
+                    "cost": round(v["cost"], 2),  # 舊欄位保留美分格式，計算一律用原始金額
+                    "raw_cost": v["cost"],
                     "tokens": v["tokens"],
                     "unpriced": unpriced,
                 })
-            p["models"] = sorted(models_list, key=lambda m: (m["cost"], m["tokens"]), reverse=True)
+            p["models"] = sorted(models_list, key=lambda m: (m["raw_cost"], m["tokens"]), reverse=True)
             p["unpriced_tokens"] = unpriced_tokens
             spend[key] = p
         trend = []
@@ -598,6 +599,9 @@ def _pb_get(b, num, wt):
 def gemini_canonical(model_id, label):
     """內部代號／顯示名稱 → 計價用模型名。優先看顯示名稱（使用者實際選的模型），
     因為同一個代號會對應不同版本，例如 gemini-3-flash-a 的顯示名稱是「Gemini 3.5 Flash」。"""
+    m = re.fullmatch(r"(?i)Claude (Opus|Sonnet) 5\.5(?: \((?:Low|Medium|High)\))?", label or "")
+    if m:
+        return f"claude-{m.group(1).lower()}-5-5"
     m = re.match(r"(?i)^Gemini (3\.[5-8]) Flash\b", label or "")
     if m:
         return f"gemini-{m.group(1)}-flash"
@@ -611,14 +615,22 @@ def gemini_canonical(model_id, label):
         return f"gemini-{m.group(1)}-flash"
     if re.match(r"^gemini-(3\.1-pro|pro-(default|agent))\b", model_id or ""):
         return "gemini-3.1-pro"
+    m = re.fullmatch(r"(claude-(?:opus|sonnet)-5-5)(?:-(?:low|medium|high))?", model_id or "")
+    if m:
+        return m.group(1)
     return model_id or label or "unknown"
 
 
 def gemini_cost(model, day, inp, out, cache):
-    tiers = GEMINI_PRICES.get(model)
-    if not tiers:
-        return None  # 沒有單價：token 照算，花費不計，模型名稱會出現在分模型明細裡
-    price = next(p for until, p in tiers if until is None or day <= until)
+    if model == "claude-opus-5-5":
+        price = (4.0, 20.0, 0.2)  # claude-api skill，2026-12-12 核對
+    elif model == "claude-sonnet-5-5":
+        price = CLAUDE_FALLBACK_PRICES[model]
+    else:
+        tiers = GEMINI_PRICES.get(model)
+        if not tiers:
+            return None  # 沒有單價：token 照算，花費不計，模型名稱會出現在分模型明細裡
+        price = next(p for until, p in tiers if until is None or day <= until)
     if model == "gemini-3.1-pro" and inp + cache > GEMINI_PRO_LONG_PROMPT[0]:
         price = GEMINI_PRO_LONG_PROMPT[1]
     return (inp * price[0] + out * price[1] + cache * price[2]) / 1_000_000
@@ -690,11 +702,12 @@ def load_antigravity_cache():
 def save_antigravity_cache(cache):
     """存到磁碟，下次啟動只需重讀有變的對話；存不了就算了，不影響結果。"""
     path = _antigravity_cache_path()
+    temp_path = f"{path}.{os.getpid()}.tmp"
     files = {db: (sig, [(r[0].isoformat(), *r[1:]) for r in records]) for db, (sig, records) in cache.items()}
     try:
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
+        with open(temp_path, "w", encoding="utf-8") as f:
             json.dump({"script": repr(_file_sig(os.path.abspath(__file__))), "files": files}, f, ensure_ascii=False)
-        os.replace(path + ".tmp", path)
+        os.replace(temp_path, path)
     except OSError:
         pass
 
@@ -720,15 +733,16 @@ def scan_antigravity_daily():
             changed = True
         for day, model, inp, out, cache in records:
             conversations.add(db)
-            cost = gemini_cost(model, day, inp, out, cache) or 0.0
+            cost = gemini_cost(model, day, inp, out, cache)
             d = daily.setdefault(day.isoformat(), {"stats": {}, "model_stats": {}})
             for target in (d["stats"], d["model_stats"].setdefault(model, {"model": model})):
                 target["inputTokens"] = target.get("inputTokens", 0) + inp
                 target["outputTokens"] = target.get("outputTokens", 0) + out
                 target["cachedTokens"] = target.get("cachedTokens", 0) + cache
-            d["stats"]["costCents"] = d["stats"].get("costCents", 0) + cost * 100
+            d["stats"]["costCents"] = d["stats"].get("costCents", 0) + (cost or 0.0) * 100
             m = d["model_stats"][model]
-            m["cost"] = m.get("cost", 0) + cost
+            m["priced"] = cost is not None
+            m["cost"] = m.get("cost", 0) + (cost or 0.0)
     if changed:
         save_antigravity_cache(_ANTIGRAVITY_DB_CACHE)
     return daily, len(conversations)
@@ -919,16 +933,17 @@ def scan_codex_daily():
     events, conversations = codex_events()
     daily = {}
     for day, model, inp, cached, out, reasoning, is_fast in events:
-        cost = codex_event_cost(model, inp, cached, out, is_fast) or 0.0
+        cost = codex_event_cost(model, inp, cached, out, is_fast)
         d = daily.setdefault(day.isoformat(), {"stats": {}, "model_stats": {}})
         for target in (d["stats"], d["model_stats"].setdefault(model, {"model": model})):
             target["inputTokens"] = target.get("inputTokens", 0) + inp - cached  # 與 splitrail 相同：input 不含 cache
             target["cachedTokens"] = target.get("cachedTokens", 0) + cached
             target["outputTokens"] = target.get("outputTokens", 0) + out
             target["reasoningTokens"] = target.get("reasoningTokens", 0) + reasoning
-        d["stats"]["costCents"] = d["stats"].get("costCents", 0) + cost * 100
+        d["stats"]["costCents"] = d["stats"].get("costCents", 0) + (cost or 0.0) * 100
         m = d["model_stats"][model]
-        m["cost"] = m.get("cost", 0) + cost
+        m["priced"] = cost is not None
+        m["cost"] = m.get("cost", 0) + (cost or 0.0)
     return daily, conversations
 
 
@@ -957,6 +972,7 @@ def fill_claude_costs(data):
                 cost = (m.get("inputTokens", 0) * rin + m.get("outputTokens", 0) * rout
                         + m.get("cacheCreationTokens", 0) * rin * 1.25 + m.get("cacheReadTokens", 0) * rread) / 1_000_000
                 m["cost"] = cost
+                m["priced"] = True
                 stats = day.setdefault("stats", {})
                 stats["costCents"] = stats.get("costCents", 0) + cost * 100
 
@@ -1075,6 +1091,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-variant-numeric: tabular-nums;
   }
   .stack { width: 100%; max-width: 380px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  #snapshotNotice { color: var(--yellow); font-size: 13px; text-align: center; margin-bottom: 8px; }
+  #snapshotNotice:empty { display: none; }
   .card { background: #1C1C1E; border: 1px solid transparent; border-radius: 14px; padding: 16px 18px 14px; }
   .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .card-head select {
@@ -1315,6 +1333,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </style>
 </head>
 <body>
+  <div id="snapshotNotice" role="status"></div>
   <div class="stack">
     <section class="card" id="quota" aria-label="額度使用率與重置時間"></section>
     <button type="button" class="more" id="more"><span>費用與用量明細</span><span class="chev">▾</span></button>
@@ -1357,6 +1376,18 @@ const store = {
   set(k, v) { try { localStorage.setItem("srd." + k, JSON.stringify(v)); } catch (e) {} },
 };
 const PERIODS = [["today", "今天"], ["yesterday", "昨天"], ["last30", "近 30 天"]];
+const snapshot = new Date(DATA.generated_at.replace(" ", "T"));
+if (snapshot.toDateString() !== new Date(Date.now()).toDateString()) {
+  const yesterday = new Date(snapshot);
+  yesterday.setDate(yesterday.getDate() - 1);
+  PERIODS[0][1] = DATA.generated_at.slice(5, 10);
+  PERIODS[1][1] = yesterday.toLocaleDateString("sv-SE").slice(5);
+}
+function renderSnapshotNotice() {
+  const served = location.protocol.startsWith("http") && DATA.stamp;
+  document.getElementById("snapshotNotice").textContent = Date.now() - snapshot > 600000
+    ? `這是 ${DATA.generated_at.slice(5)} 的資料${served ? "，正在等新資料" : ""}` : "";
+}
 const METRICS = { cost: "費用", cpm: "每百萬 token 費用", tokens: "Token 數" };
 let period = store.get("period", "today");
 let metric = store.get("metric", "tokens");
@@ -1379,7 +1410,8 @@ function fmtDuration(mins) {
   const d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), m = mins % 60;
   return (d ? d + " 天 " : "") + (d || h ? h + " 小時 " : "") + m + " 分";
 }
-function fmtAt(t) {
+function fmtAt(t, roundMinute = false) {
+  if (roundMinute) t = Math.round(t / 60000) * 60000;
   return new Date(t).toLocaleString("zh-TW", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
@@ -1412,7 +1444,7 @@ function metricValue(p) {
   if (metric === "cost") return s.cost;
   if (metric === "tokens") return s.tokens;
   const pricedTokens = s.tokens - (s.unpriced_tokens || 0);
-  return s.cost > 0 && pricedTokens > 0 ? s.cost / pricedTokens * 1e6 : 0;
+  return pricedTokens > 0 ? s.cost / pricedTokens * 1e6 : 0;
 }
 function fmtMetric(v) {
   if (metric === "cost") return fmtMoneyExact(v);
@@ -1523,7 +1555,7 @@ function renderTokens() {
 // 窗太新（經過 <5%）、尚未開始或沒有重置時間時無從預估，改依用量本身上色：≥80% 黃、≥90% 紅。
 function pace(w, now) {
   const u = Math.min(100, Math.max(0, w.pct));
-  const reset = w.resets_at ? Math.round(new Date(w.resets_at) / 60000) * 60000 : null;
+  const reset = w.resets_at ? Date.parse(w.resets_at) : null;
   // 短窗（5 小時）用量 0% 時，閒置的回應可能是：沒有重置時間、重置時間已過、或重置時間＝現在＋整個窗長
   // （Codex/Antigravity 實測是第三種；Claude 閒置時是哪種尚未觀察到，三種都當成尚未開始）
   const shortWin = w.secs && w.secs < 604800;
@@ -1532,8 +1564,12 @@ function pace(w, now) {
   const r = { u, color: BLUE, note: "", hover: "", resetAt: "", stale: false };
   if (notStarted) { r.resetText = "尚未開始計時"; r.resetAt = "送出第一則訊息後開始"; }
   else if (!reset) r.resetText = "重置時間未知";
-  else if (reset <= now) { r.resetText = "已重置"; r.resetAt = fmtAt(reset); r.stale = true; }
-  else { r.resetText = `${fmtDuration((reset - now) / 60000)}後重置`; r.resetAt = fmtAt(reset); }
+  else if (reset <= now) { r.resetText = "已重置"; r.resetAt = fmtAt(reset, true); r.stale = true; }
+  else {
+    const remaining = reset - now;
+    r.resetText = remaining < 60000 ? "不到 1 分鐘後重置" : `${fmtDuration(remaining / 60000)}後重置`;
+    r.resetAt = fmtAt(reset, true);
+  }
 
   if (u >= 99.5) { Object.assign(r, { color: RED, note: "已達上限", hover: "已達上限" }); return r; }
   const L = (w.secs || 0) * 1000;
@@ -1628,7 +1664,8 @@ function modelsHtml(s) {
   const byCost = s.cost > 0;
   const total = byCost ? s.cost : s.tokens;
   const unpricedModels = s.models.filter(m => m.unpriced);
-  const pricedModels = s.models.filter(m => !m.unpriced && (byCost ? m.cost : m.tokens) > 0);
+  const pricedModels = s.models.filter(m => !m.unpriced)
+    .map(m => ({ ...m, cost: m.raw_cost })).filter(m => (byCost ? m.cost : m.tokens) > 0);
   if (!pricedModels.length && !unpricedModels.length) return "";
   const shown = [], other = { name: "其他", cost: 0, tokens: 0 };
   if (total > 0) {
@@ -1660,7 +1697,7 @@ function spendRowsHtml(p) {
     const pop = modelsHtml(s);
     const hasUnpriced = (s.unpriced_tokens || 0) > 0;
     const titleAttr = hasUnpriced ? ` title="${esc(`另有 ${fmtTokens(s.unpriced_tokens)} tokens 的模型沒有單價，未計入金額`)}"` : "";
-    const nums = hasUnpriced && s.cost === 0
+    const nums = hasUnpriced && s.unpriced_tokens === s.tokens
       ? `未計價 · ${fmtTokens(s.tokens)} tokens`
       : `${fmtMoneyExact(s.cost)}${hasUnpriced ? "＋" : ""} · ${fmtTokens(s.tokens)} tokens`;
     return `<div class="spend-row${pop ? " has-models" : ""}"${pop ? ' tabindex="0"' : ""}${titleAttr}><span class="row-name">${label}</span>
@@ -1764,6 +1801,7 @@ setupCaret(document.getElementById("more"), document.querySelector(".stack"), "d
 setupCaret(document.querySelector('[data-expand="tokens"]'), document.querySelector('[data-panel="tokens"]'), "tokens");
 renderSpend();
 renderProviders();
+renderSnapshotNotice();
 refreshQuota();
 rollChangedNums();
 if (!session.get("intro") && session.set("intro", 1)) {  // 開場只在這個分頁第一次打開時播
@@ -1772,7 +1810,7 @@ if (!session.get("intro") && session.set("intro", 1)) {  // 開場只在這個�
   setTimeout(done, 2000);
   Promise.allSettled(document.getAnimations().filter(a => /-(reveal|grow)$/.test(a.animationName || "")).map(a => a.finished)).then(done);
 }
-setInterval(() => { refreshQuota(); saveNums(); }, 30000);  // 倒數與 pace 每 30 秒更新；整頁每 5 分鐘重新載入新資料
+setInterval(() => { refreshQuota(); renderSnapshotNotice(); saveNums(); }, 30000);  // 整頁每 5 分鐘重新載入新資料
 document.getElementById("footer").textContent = "資料更新於 " + DATA.generated_at + " · 每 5 分鐘自動重新整理";
 
 // --serve 模式：每次載入頁面（含每 5 分鐘自動重新載入、手動按重新整理）都請伺服器在背景重抓資料，
@@ -1794,7 +1832,8 @@ if (location.protocol.startsWith("http") && DATA.stamp) {
 
 
 def build_html(providers, generated_at, stamp=None):
-    payload = {"generated_at": generated_at, "providers": providers, "stamp": stamp}
+    payload = {"generated_at": generated_at, "providers": providers, "stamp": stamp,
+               "script": repr(_file_sig(os.path.abspath(__file__)))}
     return HTML_TEMPLATE.replace("__DATA_JSON__", json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c"))
 
 
@@ -1813,13 +1852,14 @@ def generate(want_html, out_path, open_browser, stamp=None):
         replace_analyzer_daily(data, "Antigravity CLI", *antigravity_job.result())
         replace_analyzer_daily(data, "Codex CLI", *codex_job.result())
         quotas = {name: job.result() for name, job in quota_jobs.items()}
-    today = datetime.date.today()
+    now = datetime.datetime.now()
+    today = now.date()
     rows = summarize(data, today)
     print_table(rows, today)
 
     if want_html:
         providers = build_providers(data, today, quotas)
-        html = build_html(providers, datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), stamp)
+        html = build_html(providers, now.strftime("%Y-%m-%d %H:%M"), stamp)
         path = out_path or os.path.join(SCRIPT_DIR, "splitrail-dashboard.html")
         with open(path, "w", encoding="utf-8") as f:
             f.write(html)
@@ -1839,6 +1879,8 @@ def load_saved_page(path):
         with open(path, encoding="utf-8") as f:
             text = f.read()
         data, _ = json.JSONDecoder().raw_decode(text.split("const DATA = ", 1)[1])
+        if data["script"] != repr(_file_sig(os.path.abspath(__file__))) or not isinstance(data["providers"], list):
+            return None
         return build_html(data["providers"], data["generated_at"], "saved")
     except (OSError, ValueError, LookupError, TypeError):
         return None
