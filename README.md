@@ -3,14 +3,18 @@
 彙總 Claude Code／Codex CLI／Antigravity CLI 三家 AI coding 工具的用量，產出仿
 [OpenUsage](https://www.openusage.ai/) 風格的視覺化網頁：首頁只放每個額度池的 5 小時／每週已用比例與重置時間（照目前速度會提前用完時以紅字提醒）；按「費用與用量明細」再展開總花費甜甜圈（可切換費用／每百萬 token 費用／Token 數）、近 30 天用量趨勢、分模型花費明細（無單價的模型會標示「未計價」，不計入金額）。
 
-資料超過 10 分鐘時，額度卡上方會顯示資料時間。資料跨日後，費用明細的「今天」和「昨天」會顯示該份資料對應的日期。
+最上方一行會建議「現在先用哪一池」，並把那張卡加上亮框：優先挑每週額度 12 小時內重置、還剩 20% 以上的，其次是
+5 小時額度 30 分鐘內重置、還剩 20% 以上的；已達上限或會提前用完的不會入選（每週快重置時，5 小時用得快只提醒、不排除）。
+Claude／Codex 的額度重置券在 48 小時內到期時，同一行右側會提醒。
+
+資料超過 10 分鐘時，額度卡上方會顯示資料時間，並暫停建議。資料跨日後，費用明細的「今天」和「昨天」會顯示該份資料對應的日期。
 
 ![儀表板截圖（示範資料）](docs/screenshot.png)
 
 **訂閱額度直接查官方用量 API**，不需要另外開程式：Claude 用 Claude Code CLI 的
 `~/.claude/.credentials.json`，token 過期時由本儀表板自動換新並寫回（寫入前備份到同目錄的
 `.credentials.json.splitrail-bak`；若顯示「登入已失效」請執行 `claude auth login`）；Codex 用
-`~/.codex/auth.json`（token 失效時卡片會提示，在終端機跑一次 codex 即可刷新）；Antigravity 用
+`~/.codex/auth.json`（token 失效時卡片會提示，在終端機跑一次 codex 即可刷新），有重置券時另外用 `codex app-server` 唯讀查到期日；Antigravity 用
 `agy -p /usage`（agy 不必開著、不花額度），沒裝 agy CLI 時改讀執行中的 Antigravity App。
 
 > ⚠ **不要同時執行其他也會換 Claude token 的工具**（例如 Pane、OpenUsage）：refresh token 用過即作廢，

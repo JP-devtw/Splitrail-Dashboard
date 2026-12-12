@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import concurrent.futures
 import tempfile
+import threading
 import sys
 import datetime
 import glob
@@ -311,11 +312,123 @@ def fetch_codex_quota():
         if isinstance(extra, dict):
             windows += codex_windows(extra.get("rate_limit"), extra.get("limit_name") or extra.get("metered_feature"))
     plan = data.get("plan_type")
-    # 額度重置券：API 只給張數、沒有每張的期限，所以只顯示張數（沒有 items 就不出現滑鼠提示）
+    # 額度重置券：API 只給張數；有張數時再向 codex app-server 唯讀查詢到期日
     credits = data.get("rate_limit_reset_credits")
     grants = {"count": int(credits.get("available_count") or 0), "items": []} if isinstance(credits, dict) else None
+    if grants and grants["count"] > 0:
+        grants["items"] = fetch_codex_reset_credits()
     return {"windows": windows, "grants": grants,
             "plan": plan.capitalize() if isinstance(plan, str) and plan else None}
+
+
+def parse_codex_reset_credits(block):
+    """解析 codex app-server account/rateLimits/read 的 rateLimitResetCredits（純函式）。"""
+    if not isinstance(block, dict):
+        return []
+    raw_credits = block.get("credits")
+    if not isinstance(raw_credits, list):
+        return []
+    items = []
+    for c in raw_credits:
+        if not isinstance(c, dict) or c.get("status") != "available":
+            continue
+        if "expiresAt" not in c:
+            continue
+        exp = c.get("expiresAt")
+        ends_at = None
+        if exp is not None:
+            if not isinstance(exp, (int, float)) or isinstance(exp, bool):
+                continue
+            try:
+                ends_at = datetime.datetime.fromtimestamp(exp, tz=datetime.timezone.utc).astimezone().isoformat()
+            except (OSError, OverflowError, ValueError):
+                continue
+        title = c.get("title")
+        label = title if isinstance(title, str) and title.strip() else "Full reset"
+        items.append({"label": label, "left": 1, "ends_at": ends_at, "usable_now": True})
+    return items
+
+
+def fetch_codex_reset_credits(timeout=8):
+    """透過 codex app-server JSON Lines 唯讀取得重置券到期日；失敗或逾時回傳 []。"""
+    exe = shutil.which("codex.cmd") or shutil.which("codex")
+    if not exe:
+        return []
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [exe, "app-server"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=flags,
+        )
+    except OSError:
+        return []
+
+    result_items = []
+    def _worker():
+        nonlocal result_items
+        try:
+            def send(obj):
+                proc.stdin.write(json.dumps(obj, ensure_ascii=False) + "\n")
+                proc.stdin.flush()
+
+            def read_until(target_id):
+                for line in proc.stdout:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict) and msg.get("id") == target_id:
+                        return msg
+                return None
+
+            send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "splitrail-dashboard", "version": "1.0"}}})
+            if not read_until(1):
+                return
+            send({"method": "initialized"})
+            send({"id": 2, "method": "account/rateLimits/read", "params": {}})
+            resp = read_until(2)
+            if isinstance(resp, dict):
+                block = (resp.get("result") or {}).get("rateLimitResetCredits")
+                result_items = parse_codex_reset_credits(block)
+        except (OSError, ValueError):
+            pass
+
+    t = threading.Thread(target=_worker, daemon=True)
+    try:
+        t.start()
+        t.join(timeout=timeout)
+        return result_items if not t.is_alive() else []
+    finally:
+        if proc is not None:
+            if os.name == "nt":
+                try:
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=flags,
+                        timeout=5,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
 
 AGY_PROC_VBS = r'''Set wmi = GetObject("winmgmts:\\.\root\cimv2")
@@ -1090,6 +1203,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-family: "NarrowDot", "Noto Sans TC", "Segoe UI", "Microsoft JhengHei", sans-serif; line-height: 1.35;
     font-variant-numeric: tabular-nums;
   }
+  #advice {
+    width: 100%; max-width: 380px; margin: 0 auto 10px; box-sizing: border-box;
+    background: #1C1C1E; border-radius: 12px; padding: 8px 14px;
+    display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+  }
+  #advice:empty { display: none; }
+  .advice-pick { font-size: 15px; font-weight: 600; color: #F0EFED; }
+  .advice-why { font-size: 13px; color: #BDBCB9; }
+  .advice-alt { font-size: 13px; color: #9B9A97; }
+  .advice-grant {
+    font-size: 12px; color: #F0EFED; background: #2A2A2D;
+    padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+  }
   .stack { width: 100%; max-width: 380px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
   #snapshotNotice { color: var(--yellow); font-size: 13px; text-align: center; margin-bottom: 8px; }
   #snapshotNotice:empty { display: none; }
@@ -1145,14 +1271,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   #quota.card { background: none; border: 0; padding: 0; }
   .pool {
     display: flex; flex-direction: column; min-width: 0; padding: 16px 18px; border-radius: 14px;
-    background: radial-gradient(130% 75% at 50% 0, color-mix(in srgb, var(--c) 13%, transparent), transparent), #1C1C1E;
+    background: #1C1C1E;
   }
-  .pool-name { display: flex; align-items: center; font-size: 15px; font-weight: 600; }
+  .pool.pick { box-shadow: inset 0 0 0 2px #F0EFED; }
+  .pool-name { display: flex; align-items: center; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .pool-badge {
+    margin-left: auto; flex: none; font-size: 11px; font-weight: 600; padding: 2px 8px 2px 10px;
+    border-radius: 999px; white-space: nowrap;
+  }
+  .pool-badge.pick { background: #F0EFED; color: #121213; }
+  .pool-badge.soon { background: #2E2E31; color: #F0EFED; }
+  .pool-badge.warn { background: rgba(224,169,63,0.16); color: var(--yellow); }
+  .pool-badge.danger { background: rgba(229,98,94,0.18); color: var(--red); }
+  .pool-badge.stale { background: #262628; color: #9B9A97; }
   .pool-note { color: #9B9A97; font-size: 11px; margin-top: 2px; }
   .pool-error { color: var(--yellow); font-size: 13px; margin-top: 12px; overflow-wrap: anywhere; }
   .use { margin-top: 14px; }
   .use-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: #BDBCB9; }
-  .use-warn { font-size: 13px; min-height: 1.35em; }
+  .use-warn { font-size: 13px; min-height: 1.35em; display: inline-flex; align-items: center; gap: 4px; }
+  .use-warn svg { flex: none; }
+  .use-warn.soon { color: #F0EFED; }
+  .use-reset.soon-reset { font-weight: 700; }
   .use-val { font-weight: 600; line-height: 1.2; }
   .use-val.full { color: var(--red); }
   .use-val.full.breathe { animation: pulse-text 2.4s ease-in-out 2; }
@@ -1256,6 +1395,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .grants { margin-top: 2px; }
   .footer { font-size: 11px; color: #9B9A97; text-align: center; padding: 2px 0 8px; }
   @media (min-width: 700px) and (max-width: 1099px) {
+    #advice { max-width: 900px; }
     .stack { max-width: 900px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
     #quota, .more, .footer { grid-column: 1 / -1; }
     #quota { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1264,12 +1404,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   /* 卡片撐滿視窗高度、收合內容直接展開，趨勢圖吃掉剩餘高度；內容超過一頁時才捲動 */
   @media (min-width: 1100px) {
     /* 以 Windows 150% 縮放的 1920x1080 筆電為基準：瀏覽器 100% 時可用約 1280x560，要一頁放下 */
-    body { padding: 12px 12px 4px; }
+    body { height: 100vh; display: flex; flex-direction: column; padding: 12px 12px 4px; }
+    #snapshotNotice { flex: none; }
+    #advice {
+      flex: none; max-width: none; margin: 0 0 10px; flex-wrap: nowrap;
+      min-height: 36px; height: 40px; padding: 0 14px;
+    }
+    .advice-pick, .advice-why, .advice-alt { white-space: nowrap; }
+    .advice-grant { margin-left: auto; }
     .stack {
-      max-width: none; display: grid; gap: 12px; align-items: stretch;
+      flex: 1; min-height: 0; max-width: none; display: grid; gap: 12px; align-items: stretch;
       grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
       /* 第 1 列為額度、第 2 列為明細按鈕；第 3~6 列給工具卡片的標題／額度區／趨勢圖／花費區共用（subgrid）；最後一列是頁尾 */
-      grid-template-rows: auto auto auto auto 1fr auto auto; min-height: calc(100vh - 16px);
+      grid-template-rows: auto auto auto auto 1fr auto auto;
     }
     #quota { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .pool { padding: clamp(14px, 3vh, 28px) 22px; }
@@ -1330,10 +1477,28 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack.open #spendCard .donut-center .amount { font-size: 20cqw; }
     .stack.open #spendCard .donut-center .unit { font-size: max(10px, 9cqw); margin-top: 0; }
   }
+  @media (min-width: 1100px) and (max-width: 1200px) {
+    .pool, .stack.open .pool { padding-inline: 14px; }
+    .pool-name { font-size: 14px; }
+    .pool-badge { font-size: 13px; padding-inline: 5px; }
+  }
+  @media (min-width: 1100px) and (max-height: 680px) {
+    #advice { height: 36px; margin-bottom: 6px; }
+    .stack.open { gap: 6px 12px; }
+    .stack.open .pool { padding: 6px 14px; }
+    .stack.open .ring { width: clamp(68px, 12vh, 130px); }
+    .stack.open .use.sub .use-val { font-size: clamp(18px, 3vh, 26px); }
+    .stack.open .card { padding: 8px 12px 6px; }
+    .stack.open .card-head, .stack.open .prov-head { margin-bottom: 4px; }
+    .stack.open .tabs { margin-bottom: 6px; }
+    .stack.open .trend { min-height: 28px; margin-bottom: 4px; }
+    .stack.open .expand { margin-top: 4px; padding-top: 4px; }
+  }
 </style>
 </head>
 <body>
   <div id="snapshotNotice" role="status"></div>
+  <div id="advice" role="status"></div>
   <div class="stack">
     <section class="card" id="quota" aria-label="額度使用率與重置時間"></section>
     <button type="button" class="more" id="more"><span>費用與用量明細</span><span class="chev">▾</span></button>
@@ -1383,9 +1548,12 @@ if (snapshot.toDateString() !== new Date(Date.now()).toDateString()) {
   PERIODS[0][1] = DATA.generated_at.slice(5, 10);
   PERIODS[1][1] = yesterday.toLocaleDateString("sv-SE").slice(5);
 }
+function isDataStale(now = Date.now()) {
+  return now - snapshot > 600000;
+}
 function renderSnapshotNotice() {
   const served = location.protocol.startsWith("http") && DATA.stamp;
-  document.getElementById("snapshotNotice").textContent = Date.now() - snapshot > 600000
+  document.getElementById("snapshotNotice").textContent = isDataStale()
     ? `這是 ${DATA.generated_at.slice(5)} 的資料${served ? "，正在等新資料" : ""}` : "";
 }
 const METRICS = { cost: "費用", cpm: "每百萬 token 費用", tokens: "Token 數" };
@@ -1594,11 +1762,144 @@ function pace(w, now) {
   return r;
 }
 
+const CLOCK_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.4 1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const WARN_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2.2L14.2 13.2H1.8L8 2.2z" stroke-linejoin="round"/><path d="M8 6.3v3.2" stroke-linecap="round"/><circle cx="8" cy="11.4" r="0.7" fill="currentColor" stroke="none"/></svg>';
+
+function windowState(w, now) {
+  const r = pace(w, now);
+  const kind = w.secs === 18000 ? "short" : w.secs === 604800 ? "weekly" : (w.secs && w.secs < 604800 ? "short" : "weekly");
+  const remaining = 100 - (typeof w.pct === "number" ? w.pct : r.u);
+  const reset = w.resets_at ? Date.parse(w.resets_at) : null;
+  const msToReset = reset !== null && !Number.isNaN(reset) ? reset - now : null;
+  const notStarted = r.resetText === "尚未開始計時";
+  const stale = !notStarted && (msToReset === null || msToReset <= 0);
+  const capped = !notStarted && !stale && r.u >= 99.5;
+  const eligible = !notStarted && !stale && !capped;
+  const lengthMs = (w.secs || 0) * 1000;
+  const elapsedMs = lengthMs - msToReset;
+  const canProject = eligible && lengthMs > 0 && elapsedMs >= lengthMs * 0.05 && r.u > 0;
+  const runout = canProject && lengthMs - elapsedMs * 100 / r.u >= 60000;
+  const nearlyFullAtReset = canProject && r.u / (elapsedMs / lengthMs) > 99;
+  const low = eligible && !runout && (remaining < 10 || nearlyFullAtReset);
+  const soonThreshold = kind === "weekly" ? 12 * 3600000 : 30 * 60000;
+  const soon = !notStarted && !stale && msToReset !== null && msToReset > 0 && remaining >= 20 && msToReset <= soonThreshold;
+  return {
+    pace: r, kind, remaining, msToReset,
+    stale, capped, runout, low, soon, notStarted,
+    yellowNote: r.color === YELLOW && !!r.note,
+  };
+}
+
+function isShortFastWindow(ws) {
+  return ws.kind === "short" && ws.remaining >= 10 && (ws.runout || ws.low);
+}
+
+function isShortFast(states) {
+  return states.some(ws => ws.kind === "weekly" && ws.soon)
+    && states.some(isShortFastWindow)
+    && states.every(ws => !ws.stale && !ws.capped
+      && (!(ws.runout || ws.low) || isShortFastWindow(ws)));
+}
+
+function poolState(pool, now, dataStale) {
+  if (dataStale || pool.error || !pool.windows || !pool.windows.length) return "stale";
+  const states = pool.windows.map(({ w }) => windowState(w, now));
+  if (states.some(ws => ws.stale)) return "stale";
+  if (states.some(ws => ws.capped)) return "capped";
+  if (isShortFast(states)) return "soon";
+  if (states.some(ws => ws.runout)) return "runout";
+  if (states.some(ws => ws.low)) return "low";
+  if (states.some(ws => ws.soon)) return "soon";
+  if (states.every(ws => ws.notStarted)) return "notStarted";
+  return "normal";
+}
+
+function fmtSoonWhy(ws) {
+  const prefix = ws.kind === "weekly" ? "本週" : "5 小時";
+  const rem = Math.round(ws.remaining);
+  const resetPart = ws.msToReset < 60000 ? "不到 1 分鐘後重置" : `${fmtDuration(ws.msToReset / 60000)}後重置`;
+  return `${prefix}剩 ${rem}%，${resetPart}`;
+}
+
+function pickAdvice(pools, now, dataStale) {
+  if (dataStale) return { status: "stale", pick: null, alt: null, why: "" };
+  const analyzed = pools.map((pool, idx) => {
+    const state = poolState(pool, now, dataStale);
+    const wins = (pool.windows || []).map(({ w, label }) => ({ w, label, ws: windowState(w, now) }));
+    const weeklySoon = wins.find(x => x.ws.soon && x.ws.kind === "weekly");
+    const shortSoon = wins.find(x => x.ws.soon && x.ws.kind === "short");
+    const chosenSoon = weeklySoon || shortSoon || null;
+    const weeklyWin = wins.find(x => x.ws.kind === "weekly" && !x.ws.notStarted && x.ws.msToReset !== null && x.ws.msToReset > 0);
+    return {
+      pool, idx, state, wins, chosenSoon,
+      soonPriority: weeklySoon ? (isShortFast(wins.map(x => x.ws)) ? 1 : 0) : 2,
+      hasYellow: wins.some(x => x.ws.yellowNote),
+      weeklyMs: weeklyWin ? weeklyWin.ws.msToReset : Infinity,
+    };
+  });
+
+  const soonList = analyzed.filter(a => a.state === "soon" && a.chosenSoon).sort((a, b) => {
+    if (a.soonPriority !== b.soonPriority) return a.soonPriority - b.soonPriority;
+    if (a.chosenSoon.ws.msToReset !== b.chosenSoon.ws.msToReset) return a.chosenSoon.ws.msToReset - b.chosenSoon.ws.msToReset;
+    if (a.chosenSoon.ws.remaining !== b.chosenSoon.ws.remaining) return b.chosenSoon.ws.remaining - a.chosenSoon.ws.remaining;
+    return a.idx - b.idx;
+  });
+
+  const normalList = analyzed.filter(a => a.state === "notStarted" || a.state === "normal").sort((a, b) => {
+    if (a.hasYellow !== b.hasYellow) return a.hasYellow ? 1 : -1;
+    if (a.weeklyMs !== b.weeklyMs) return a.weeklyMs - b.weeklyMs;
+    return a.idx - b.idx;
+  });
+
+  if (soonList.length) {
+    const pick = soonList[0];
+    const alt = soonList[1] || normalList[0] || null;
+    return { status: "soon", pick: pick.pool, alt: alt ? alt.pool : null, why: fmtSoonWhy(pick.chosenSoon.ws) };
+  }
+  if (normalList.length) {
+    const pick = normalList[0];
+    const alt = normalList[1] || null;
+    return { status: "available", pick: pick.pool, alt: alt ? alt.pool : null, why: "目前沒有快重置的額度" };
+  }
+  return { status: "none", pick: null, alt: null, why: "" };
+}
+
+function pickExpiringGrant(providers, now) {
+  const candidates = [];
+  providers.forEach(p => {
+    const items = p.quota && p.quota.grants && p.quota.grants.items;
+    if (!Array.isArray(items)) return;
+    const shortName = p.name.replace(/ (Code|CLI)$/, "");
+    items.forEach(it => {
+      if (!it || !it.ends_at) return;
+      const exp = Date.parse(it.ends_at);
+      if (Number.isNaN(exp)) return;
+      const ms = exp - now;
+      if (ms > 0 && ms <= 48 * 3600000) {
+        candidates.push({ shortName, exp, ms, left: it.left || 1 });
+      }
+    });
+  });
+  if (!candidates.length) return "";
+  candidates.sort((a, b) => a.exp - b.exp);
+  const first = candidates[0];
+  const sameCount = candidates.filter(c => c.exp === first.exp && c.shortName === first.shortName)
+    .reduce((sum, c) => sum + c.left, 0);
+  const dur = first.ms < 60000 ? "不到 1 分鐘" : fmtDuration(first.ms / 60000);
+  const countTxt = sameCount > 1 ? ` ${sameCount} 張` : "";
+  return `${first.shortName} 重置券 ${dur}後到期（${fmtAt(first.exp, true)}）${countTxt}`;
+}
+
 // ---------- 額度：每個額度池一欄，各列 5 小時與每週 ----------
 function quotaPools(providers) {
+  const AGY_FIXED = ["Antigravity Gemini", "Antigravity Claude/GPT"];
   return providers.flatMap(p => {
     const q = p.quota, base = { color: p.color, note: "", error: "", windows: [] };
-    if (!q || q.error || !q.windows || !q.windows.length) return [{ ...base, name: p.name, error: (q && q.error) || "讀不到額度" }];
+    if (!q || q.error || !q.windows || !q.windows.length) {
+      const err = (q && q.error) || "讀不到額度";
+      if (p.name === "Antigravity CLI") return AGY_FIXED.map(name => ({ ...base, name, error: err }));
+      return [{ ...base, name: p.name, error: err }];
+    }
     const groups = new Map();
     q.windows.forEach(w => {
       const m = (w.label || "").match(/^(.*?)\s*(5 小時|每週)$/);
@@ -1606,17 +1907,32 @@ function quotaPools(providers) {
       if (!groups.has(name)) groups.set(name, { ...base, name, note: q.note || "", windows: [] });
       groups.get(name).windows.push({ w, label: m ? m[2] : w.label });
     });
+    if (p.name === "Antigravity CLI") {
+      return AGY_FIXED.map(name => groups.get(name) || { ...base, name, error: "讀不到額度" });
+    }
     return [...groups.values()];
   });
 }
 
-function useHtml(pool, { w, label }, now, i) {
-  const r = pace(w, now), full = r.u >= 99.5 && !r.stale, key = esc(`${pool.name}/${label}`);
+function useHtml(pool, { w, label }, now, i, poolIsStale, shortFast) {
+  const ws = windowState(w, now), r = ws.pace, full = r.u >= 99.5 && !r.stale, key = esc(`${pool.name}/${label}`);
   const alert = full ? ` data-alert="${key}"` : "", used = r.stale ? 0 : r.u;
-  const color = r.color === BLUE ? pool.color : r.color;  // 正常用各家識別色，警示才變黃／紅
+  const paceColor = shortFast && isShortFastWindow(ws) ? YELLOW : r.color;
+  const color = paceColor === BLUE ? pool.color : paceColor;  // 正常用各家識別色，警示才變黃／紅
   const val = `<div class="use-val${full ? " full" : ""}${r.stale ? " stale" : ""}" data-num="${key}"${alert}>${r.stale ? "待更新" : Math.round(r.u) + "%"}</div>`;
-  const warn = `<div class="use-warn" style="color:${r.color}">${r.stale ? "" : esc(r.note)}</div>`;
-  const reset = `<div class="use-reset">${esc(r.resetText)}</div>`, at = `<div class="use-at">${esc(r.resetAt) || "&nbsp;"}</div>`;
+  const showSoon = !poolIsStale && ws.soon && !r.note;
+  let warnInner = "";
+  let warnCls = "use-warn";
+  let warnStyle = `color:${paceColor}`;
+  if (!r.stale && r.note) {
+    warnInner = `${WARN_SVG}<span>${esc(r.note)}</span>`;
+  } else if (showSoon) {
+    warnInner = `${CLOCK_SVG}<span>快重置 · 剩 ${Math.round(ws.remaining)}%</span>`;
+    warnCls += " soon";
+    warnStyle = "";
+  }
+  const warn = `<div class="${warnCls}"${warnStyle ? ` style="${warnStyle}"` : ""}>${warnInner}</div>`;
+  const reset = `<div class="use-reset${showSoon ? " soon-reset" : ""}">${esc(r.resetText)}</div>`, at = `<div class="use-at">${esc(r.resetAt) || "&nbsp;"}</div>`;
   if (i === 0) return `<div class="use main" title="${esc(r.hover)}">
     <div class="ring">
       <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-track" cx="60" cy="60" r="54"></circle>${
@@ -1633,13 +1949,56 @@ function useHtml(pool, { w, label }, now, i) {
   </div>`;
 }
 
+function poolBadgeHtml(state, isPick) {
+  if (isPick) return '<span class="pool-badge pick">先用</span>';
+  if (state === "soon") return '<span class="pool-badge soon">快重置</span>';
+  if (state === "runout" || state === "low") return '<span class="pool-badge warn">省著用</span>';
+  if (state === "capped") return '<span class="pool-badge danger">已達上限</span>';
+  if (state === "stale") return '<span class="pool-badge stale">待更新</span>';
+  return "";
+}
+
+function renderAdvice(advice, grantText) {
+  const el = document.getElementById("advice");
+  if (!el) return;
+  let html = "";
+  if (advice.status === "stale") {
+    html = `<span class="advice-pick">資料過期，更新後再給建議</span>`;
+  } else if (advice.status === "soon") {
+    html = `<span class="advice-pick">先用 ${esc(advice.pick.name)}</span><span class="advice-why">${esc(advice.why)}</span>` +
+      (advice.alt ? `<span class="advice-alt">備選 ${esc(advice.alt.name)}</span>` : "");
+  } else if (advice.status === "available") {
+    html = `<span class="advice-pick">可用 ${esc(advice.pick.name)}</span><span class="advice-why">${esc(advice.why)}</span>` +
+      (advice.alt ? `<span class="advice-alt">備選 ${esc(advice.alt.name)}</span>` : "");
+  } else {
+    html = `<span class="advice-pick">目前沒有建議先用的額度</span>`;
+  }
+  if (grantText) html += `<span class="advice-grant">${esc(grantText)}</span>`;
+  if (el.dataset.lastHtml !== html) {
+    el.dataset.lastHtml = html;
+    el.innerHTML = html;
+  }
+}
+
 function renderQuota() {
   const now = Date.now();
-  document.getElementById("quota").innerHTML = quotaPools(DATA.providers).map(pool => `<div class="pool" style="--c:${pool.color}">
-    <div class="pool-name"><span class="dot" style="background:${pool.color}"></span>${esc(pool.name)}</div>
-    ${pool.note ? `<div class="pool-note">${esc(pool.note)}</div>` : ""}
-    ${pool.error ? `<div class="pool-error">${esc(pool.error)}</div>` : pool.windows.map((x, i) => useHtml(pool, x, now, i)).join("")}
-  </div>`).join("");
+  const dataStale = isDataStale(now);
+  const pools = quotaPools(DATA.providers);
+  const advice = pickAdvice(pools, now, dataStale);
+  const grantText = pickExpiringGrant(DATA.providers, now);
+  renderAdvice(advice, grantText);
+  const pickName = advice.status === "soon" && advice.pick ? advice.pick.name : null;
+  document.getElementById("quota").innerHTML = pools.map(pool => {
+    const state = poolState(pool, now, dataStale);
+    const shortFast = state === "soon" && isShortFast(pool.windows.map(({ w }) => windowState(w, now)));
+    const isPick = pickName !== null && pool.name === pickName;
+    const badge = poolBadgeHtml(state, isPick);
+    return `<div class="pool${isPick ? " pick" : ""}" style="--c:${pool.color}">
+      <div class="pool-name"><span class="dot" style="background:${pool.color}"></span>${esc(pool.name)}${badge}</div>
+      ${pool.note ? `<div class="pool-note">${esc(pool.note)}</div>` : ""}
+      ${pool.error ? `<div class="pool-error">${esc(pool.error)}</div>` : pool.windows.map((x, i) => useHtml(pool, x, now, i, state === "stale", shortFast)).join("")}
+    </div>`;
+  }).join("");
 }
 
 // ---------- 每家卡片 ----------
@@ -1712,7 +2071,7 @@ function grantsHtml(p) {
   const pop = g.items.length ? `<div class="popover">` + g.items.map(it => `<div class="pm">
       <div class="pm-line"><span class="pm-name">${esc(it.label)}</span><span>×${it.left}</span></div>
       <div class="pm-sub">${it.ends_at ? "期限 " + fmtAt(it.ends_at) : "無期限"}${it.usable_now ? " · 現在可用" : ""}</div></div>`).join("") +
-    `<div class="pm-sub">在 Claude Code 執行 /rate-limit-options 使用</div></div>` : "";
+    (p.name.includes("Claude") ? `<div class="pm-sub">在 Claude Code 執行 /rate-limit-options 使用</div>` : "") + `</div>` : "";
   return `<div class="grants"><div class="spend-row${pop ? " has-models" : ""}"${pop ? ' tabindex="0"' : ""}><span class="row-name">額度重置券</span>
     <span class="row-nums${g.count ? "" : " nodata"}">${g.count} 張可用</span>${pop}</div></div>`;
 }
