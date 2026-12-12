@@ -42,7 +42,7 @@
 
 | 指令 | 效果 |
 | :-- | :-- |
-| `splitrail-dashboard.bat` | 開本機伺服器並用瀏覽器打開 `http://127.0.0.1:8765/`：網頁每 5 分鐘、或按瀏覽器重新整理時，都會在背景重抓資料（約 5–20 秒），抓完自動換上新資料；關掉視窗即停止。改埠用 `--serve --port <埠號>` |
+| `splitrail-dashboard.bat` | 開本機伺服器並用瀏覽器打開 `http://127.0.0.1:8765/`：先顯示上次的資料，抓完自動換新；網頁每 5 分鐘、或按瀏覽器重新整理時，都會在背景重抓資料（約 5–20 秒），抓完自動換上新資料；關掉視窗即停止。改埠用 `--serve --port <埠號>` |
 | `splitrail-dashboard.bat --once` | 只產生一次 `splitrail-dashboard.html` 並用瀏覽器打開（不開伺服器，重新整理不會更新資料） |
 | `splitrail-dashboard.bat --text` | 只印文字表格（各工具的累計/近7天/近30天/今日費用與 token） |
 | `splitrail-dashboard.bat --no-open` | 只產生 HTML，不自動開瀏覽器 |

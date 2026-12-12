@@ -670,13 +670,45 @@ def parse_antigravity_db(db):
     return records
 
 
+def _antigravity_cache_path():
+    return os.path.join(SCRIPT_DIR, "splitrail-cache.json")
+
+
+def load_antigravity_cache():
+    """載入上次存的解讀結果。本程式改過（單價、解析方式可能不同）就整份作廢；檔案不存在或壞掉當作沒有。"""
+    try:
+        with open(_antigravity_cache_path(), encoding="utf-8") as f:
+            saved = json.load(f)
+        if saved["script"] != repr(_file_sig(os.path.abspath(__file__))):
+            return {}
+        return {db: (sig, [(datetime.date.fromisoformat(day), *rest) for day, *rest in records])
+                for db, (sig, records) in saved["files"].items()}
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return {}
+
+
+def save_antigravity_cache(cache):
+    """存到磁碟，下次啟動只需重讀有變的對話；存不了就算了，不影響結果。"""
+    path = _antigravity_cache_path()
+    files = {db: (sig, [(r[0].isoformat(), *r[1:]) for r in records]) for db, (sig, records) in cache.items()}
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"script": repr(_file_sig(os.path.abspath(__file__))), "files": files}, f, ensure_ascii=False)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
 def scan_antigravity_daily():
     """回傳 (daily, 對話數)：daily 與 splitrail daily_stats 同形狀 {日期: {"stats", "model_stats"}}；
     每個 .db 是一段對話。讀不了的 db 略過。"""
     daily, conversations = {}, set()
     root = os.path.join(os.path.expanduser("~"), ".gemini")
+    if not _ANTIGRAVITY_DB_CACHE:
+        _ANTIGRAVITY_DB_CACHE.update(load_antigravity_cache())
+    changed = False
     for db in glob.glob(os.path.join(root, "antigravity*", "conversations", "**", "*.db"), recursive=True):
-        sig = _file_sig(db, db + "-wal")  # 新寫入可能還在 -wal 檔、主檔沒變，兩個都要比
+        sig = repr(_file_sig(db, db + "-wal"))  # 新寫入可能還在 -wal 檔、主檔沒變，兩個都要比
         cached = _ANTIGRAVITY_DB_CACHE.get(db)
         if cached and cached[0] == sig:
             records = cached[1]
@@ -685,6 +717,7 @@ def scan_antigravity_daily():
             if records is None:
                 continue
             _ANTIGRAVITY_DB_CACHE[db] = (sig, records)
+            changed = True
         for day, model, inp, out, cache in records:
             conversations.add(db)
             cost = gemini_cost(model, day, inp, out, cache) or 0.0
@@ -696,6 +729,8 @@ def scan_antigravity_daily():
             d["stats"]["costCents"] = d["stats"].get("costCents", 0) + cost * 100
             m = d["model_stats"][model]
             m["cost"] = m.get("cost", 0) + cost
+    if changed:
+        save_antigravity_cache(_ANTIGRAVITY_DB_CACHE)
     return daily, len(conversations)
 
 
@@ -1232,8 +1267,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .use.sub .use-val { font-size: clamp(24px, 4.6vh, 38px); }
     .use.sub .use-reset { font-size: 14px; }
     .stack:not(.open) { grid-template-rows: 1fr auto auto; row-gap: 6px; }
-    .stack.open { min-height: 0; }
-    .stack.open .ring { width: 170px; }
     .more { grid-column: 1 / -1; }
     .footer { grid-column: 1 / -1; padding: 0; }
     #spendCard { grid-row: 3 / span 4; }
@@ -1258,6 +1291,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     #spendCard .donut-center .amount { font-size: 28px; }
     #spendCard .donut-center .unit { font-size: 12px; }
     .popover { top: auto; bottom: calc(100% + 4px); }
+    /* 展開明細：上下兩排都放進一頁。額度卡改成圓環在左、重置時間在右；工具卡片對齊上方同一家的額度，總計放最右；按鈕與頁尾併成一行 */
+    .stack.open { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr auto auto; gap: 10px 12px; }
+    .stack.open .pool { padding: clamp(8px, 1.8vh, 18px) 18px; }
+    .stack.open .use.main { flex: none; flex-direction: row; justify-content: flex-start; gap: 16px; margin-top: clamp(4px, 1vh, 10px); text-align: left; }
+    .stack.open .ring { width: clamp(80px, 15.5vh, 170px); }
+    .stack.open .ring .use-label { font-size: max(11px, 8cqw); }
+    .stack.open .use.main .use-reset { font-size: clamp(16px, 2.5vh, 22px); }
+    .stack.open .use.sub { margin-top: 0; }
+    .stack.open .use.sub .use-val { font-size: clamp(20px, 3.4vh, 30px); }
+    .stack.open .use.sub .use-foot { margin-top: 3px; }
+    .stack.open #providerCards .card { grid-row: 2 / span 4; }
+    .stack.open #spendCard { grid-column: 4; grid-row: 2 / span 4; }
+    .stack.open .more { grid-row: 6; padding: 2px 14px; }
+    .stack.open .footer { grid-row: 6; justify-self: end; align-self: center; }
+    .stack.open .trend { max-height: none; }
+    .stack.open #spendCard .donut-row { min-height: 92px; gap: 10px; }
+    .stack.open #spendCard .legend-item { font-size: 12px; }
+    .stack.open #spendCard .donut-wrap { width: min(33%, clamp(92px, 17vh, 170px)); height: auto; aspect-ratio: 1; container-type: inline-size; }
+    .stack.open #spendCard .donut-center .amount { font-size: 20cqw; }
+    .stack.open #spendCard .donut-center .unit { font-size: max(10px, 9cqw); margin-top: 0; }
   }
 </style>
 </head>
@@ -1289,7 +1342,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="unpriced-note" id="unpricedNote" style="display:none;"></div>
       <button class="caret" data-expand="tokens"><span>Token 明細</span><span class="chev">▾</span></button>
       <div class="expand" data-panel="tokens">
-        <div class="sub-title">input / output，灰字為 cached；長條淡色段為 cached</div>
+        <div class="sub-title">input / output，灰字與淡色段為 cached</div>
         <div class="token-list" id="tokenList"></div>
       </div>
     </section>
@@ -1780,6 +1833,17 @@ SERVE_PORT = 8765
 REFRESH_MIN_SECONDS = 30  # 上次更新完不到 30 秒就不重抓，避免連按重新整理狂打官方額度 API
 
 
+def load_saved_page(path):
+    """讀上次存檔的網頁，取出資料用目前的版面重新產生；沒有存檔或讀不懂就回傳 None。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        data, _ = json.JSONDecoder().raw_decode(text.split("const DATA = ", 1)[1])
+        return build_html(data["providers"], data["generated_at"], "saved")
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
 def serve(out_path, port):
     """本機網頁伺服器：網頁每次載入都會 POST /refresh，這裡在背景重新產生資料，網頁輪詢 /status 等新資料。"""
     import http.server
@@ -1788,6 +1852,11 @@ def serve(out_path, port):
     state = {"html": None, "stamp": None, "done_at": 0.0, "refreshing": False, "error": None}
     lock = threading.Lock()
     first_ready = threading.Event()
+    # 完整抓一次約 10 秒：先給上次的資料，背景抓完網頁會自動換新
+    saved = load_saved_page(out_path or os.path.join(SCRIPT_DIR, "splitrail-dashboard.html"))
+    if saved:
+        state.update(html=saved.encode("utf-8"), stamp="saved")
+        first_ready.set()
 
     def worker():
         try:

@@ -1,7 +1,10 @@
 import datetime
 import importlib.util
+import os
 from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 
 def load_dashboard_module():
@@ -109,6 +112,51 @@ class TestBuildProvidersUnpriced(unittest.TestCase):
         by_name = {m["name"]: m for m in spend["models"]}
         self.assertFalse(by_name["gpt-6.2-sol"]["unpriced"])
         self.assertTrue(by_name["mystery-model"]["unpriced"])
+
+
+class TestSavedPage(unittest.TestCase):
+    """開啟時先給上次的資料：存檔壞掉時必須退回重新抓，不能讓伺服器開不起來。"""
+
+    def test_roundtrip_and_unreadable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "page.html")
+            self.assertIsNone(dash.load_saved_page(path))
+            Path(path).write_text(dash.build_html([{"name": "測試</script>"}], "2026-12-12 10:00"), encoding="utf-8")
+            self.assertEqual(dash.load_saved_page(path), dash.build_html([{"name": "測試</script>"}], "2026-12-12 10:00", "saved"))
+            for broken in ("", "const DATA = {", "const DATA = [];", "const DATA = {};"):
+                Path(path).write_text(broken, encoding="utf-8")
+                self.assertIsNone(dash.load_saved_page(path), broken)
+
+
+class TestAntigravityDiskCache(unittest.TestCase):
+    """快取只能省時間，不能改變數字：沒變的檔不重讀、有變的檔一定重讀、快取壞掉照樣算對。"""
+
+    def scan(self, parse):
+        dash._ANTIGRAVITY_DB_CACHE.clear()  # 模擬重新啟動程式
+        parse.reset_mock()
+        daily, count = dash.scan_antigravity_daily()
+        return daily["2026-12-12"]["stats"]["inputTokens"], count, parse.call_count
+
+    def test_cache_survives_restart_and_detects_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dbs = [os.path.join(tmp, "a.db"), os.path.join(tmp, "b.db")]
+            for db in dbs:
+                Path(db).write_text("100", encoding="utf-8")
+            cache = os.path.join(tmp, "cache.json")
+            parse = mock.Mock(side_effect=lambda db: [
+                (datetime.date(2026, 12, 12), "gemini-4-hydrogen", int(Path(db).read_text(encoding="utf-8")), 10, 5)])
+            with mock.patch.object(dash.glob, "glob", return_value=dbs), \
+                    mock.patch.object(dash, "parse_antigravity_db", parse), \
+                    mock.patch.object(dash, "_antigravity_cache_path", return_value=cache):
+                self.addCleanup(dash._ANTIGRAVITY_DB_CACHE.clear)
+                self.assertEqual(self.scan(parse), (200, 2, 2))
+                self.assertEqual(self.scan(parse), (200, 2, 0))
+                Path(dbs[0]).write_text("5000", encoding="utf-8")
+                self.assertEqual(self.scan(parse), (5100, 2, 1))
+                Path(cache).write_text("{壞掉", encoding="utf-8")
+                self.assertEqual(self.scan(parse), (5100, 2, 2))
+                with mock.patch.object(dash, "__file__", dbs[1]):  # 程式本身換了版本
+                    self.assertEqual(self.scan(parse), (5100, 2, 2))
 
 
 if __name__ == "__main__":
