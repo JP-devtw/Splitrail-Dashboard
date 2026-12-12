@@ -35,9 +35,9 @@ SPLITRAIL_EXE = find_splitrail_exe()
 
 # 跟 openusage 風格對齊的配色，順序 = 圖例排序
 COLORS = {
-    "Claude Code": "#E8734A",
-    "Codex CLI": "#22B573",
-    "Antigravity CLI": "#6C63FF",
+    "Claude Code": "#CF7650",
+    "Codex CLI": "#2F9A7E",
+    "Antigravity CLI": "#8577DC",
 }
 DEFAULT_COLOR = "#8A8F98"
 
@@ -499,9 +499,20 @@ def build_providers(data, today, quotas=None):
                     agg["tokens"] += m.get("inputTokens", 0) + m.get("outputTokens", 0) + m.get("cachedTokens", 0)
             p["cost"] = round(p["cost"], 2)
             p["tokens"] = p["in"] + p["out"] + p["cached"]
-            p["models"] = sorted(
-                ({"name": k, "cost": round(v["cost"], 2), "tokens": v["tokens"]} for k, v in p["models"].items()),
-                key=lambda m: (m["cost"], m["tokens"]), reverse=True)
+            models_list = []
+            unpriced_tokens = 0
+            for k, v in p["models"].items():
+                unpriced = (v["cost"] == 0 and v["tokens"] > 0)
+                if unpriced:
+                    unpriced_tokens += v["tokens"]
+                models_list.append({
+                    "name": k,
+                    "cost": round(v["cost"], 2),
+                    "tokens": v["tokens"],
+                    "unpriced": unpriced,
+                })
+            p["models"] = sorted(models_list, key=lambda m: (m["cost"], m["tokens"]), reverse=True)
+            p["unpriced_tokens"] = unpriced_tokens
             spend[key] = p
         trend = []
         for d in days30:
@@ -535,9 +546,12 @@ GEMINI_PRICES = {
     "gemini-3.5-flash": [(None, (1.5, 9.0, 0.15))],
     "gemini-3.1-pro": [(None, (2.0, 12.0, 0.2))],
     # Gemini 4（2026-11-16 核對 aistudio.google.com/docs/pricing）：Argon 2026-12-01 起漲價；Hydrogen 無日期變動。
+    # Neon、Carbon（2026-12-12 核對 aistudio.google.com/docs/pricing）；Carbon 12 月前的舊價未從官方頁查到，一律用現價。
     # Antigravity 紀錄裡的 gemini-4-argon-trial 沒有官方單價，比照 gemini-4-argon 計（推定）。
     "gemini-4-argon": [(datetime.date(2026, 11, 30), (2.0, 10.0, 0.1)), (None, (4.0, 20.0, 0.2))],
     "gemini-4-hydrogen": [(None, (1.5, 7.5, 0.075))],
+    "gemini-4-neon": [(None, (3.0, 15.0, 0.15))],
+    "gemini-4-carbon": [(None, (4.0, 20.0, 0.2))],
 }
 GEMINI_PRO_LONG_PROMPT = (200_000, (4.0, 18.0, 0.4))
 
@@ -589,7 +603,7 @@ def gemini_canonical(model_id, label):
         return f"gemini-{m.group(1)}-flash"
     if re.match(r"(?i)^Gemini 3\.1 Pro\b", label or ""):
         return "gemini-3.1-pro"
-    m = re.match(r"(?i)^Gemini 4 (Argon|Hydrogen)\b", label or "") or re.match(r"^gemini-4-(argon|hydrogen)\b", model_id or "")
+    m = re.match(r"(?i)^Gemini 4 (Argon|Hydrogen|Neon|Carbon)\b", label or "") or re.match(r"^gemini-4-(argon|hydrogen|neon|carbon)\b", model_id or "")
     if m:
         return f"gemini-4-{m.group(1).lower()}"
     m = re.match(r"^gemini-(3\.[5-8])-flash\b", model_id or "")
@@ -699,6 +713,8 @@ def scan_antigravity_daily():
 # fast（原 priority，2026-07-30 改名）倍率：gpt-6-astra 官方頁寫 2 倍；gpt-5.5 2.5 倍、5.6 系列 2 倍取自
 # OpenUsage／CrossUsage 的對照表（5.6 系列官方頁未寫，未查證）。
 CODEX_PRICES = {
+    # gpt-6.2-sol（2026-12-12 核對官方模型頁）
+    "gpt-6.2-sol": (2.0, 0.1, 10.0, (4.0, 0.2, 15.0), 2.0),
     # gpt-6 系列（2026-11-16 核對官方模型頁；長 context 依頁面「input／cache 2 倍、output 1.5 倍」換算，fast 2 倍）
     "gpt-6-sol": (2.0, 0.2, 10.0, (4.0, 0.4, 15.0), 2.0),
     "gpt-6.1-sol": (2.0, 0.1, 10.0, (4.0, 0.2, 15.0), 2.0),
@@ -1015,103 +1031,160 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta http-equiv="refresh" content="300">
 <title>AI 用量總覽</title>
 <style>
-  :root { color-scheme: dark; --blue: #4C8DF6; --yellow: #E5A54B; --red: #E5484D; }
+  @font-face { font-family: "NarrowDot"; src: local("Segoe UI"); unicode-range: U+B7; }
+  :root { color-scheme: dark; --blue: #CFCECB; --yellow: #E0A93F; --red: #E5625E; }
   body {
     margin: 0; padding: 24px 16px; box-sizing: border-box; min-height: 100vh;
-    background: #1B1D23; color: #E7E9EE;
-    font-family: -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif;
+    background: #121213; color: #F0EFED;
+    font-family: "NarrowDot", "Noto Sans TC", "Segoe UI", "Microsoft JhengHei", sans-serif; line-height: 1.35;
+    font-variant-numeric: tabular-nums;
   }
   .stack { width: 100%; max-width: 380px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-  .card { background: #22242B; border-radius: 18px; padding: 16px 18px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+  .card { background: #1C1C1E; border: 1px solid transparent; border-radius: 14px; padding: 16px 18px 14px; }
   .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
   .card-head select {
-    background: transparent; color: #E7E9EE; border: none; font: inherit; font-size: 16px; font-weight: 600;
-    padding: 0; cursor: pointer;
+    background: transparent; color: #F0EFED; border: none; font: inherit; font-size: 16px; font-weight: 600;
+    padding: 0; cursor: pointer; field-sizing: content;
   }
-  .card-head select option { background: #22242B; }
-  .info { color: #6C7079; font-size: 12px; cursor: help; }
-  .tabs { display: flex; background: #2C2F38; border-radius: 12px; padding: 3px; margin-bottom: 16px; }
+  .card-head select option { background: #1C1C1E; }
+  .info { color: #9B9A97; font-size: 12px; cursor: help; }
+  .tabs { display: flex; background: #121213; border-radius: 9px; padding: 3px; margin-bottom: 16px; }
   .tab {
-    flex: 1; text-align: center; padding: 6px 0; border-radius: 10px; font-size: 13px;
-    color: #9AA0AC; cursor: pointer; user-select: none; transition: background .15s, color .15s;
+    flex: 1; text-align: center; padding: 5px 0; border-radius: 7px; font-size: 13px; border: none; background: transparent; font-family: inherit;
+    color: #9B9A97; cursor: pointer; user-select: none;
   }
-  .tab.active { background: #E7E9EE; color: #1B1D23; font-weight: 600; }
+  .tab:focus-visible, .caret:focus-visible, .more:focus-visible, .card-head select:focus-visible, .spend-row.has-models:focus-visible {
+    outline: 2px solid var(--blue); outline-offset: 2px;
+  }
+  .tab.active { background: #3A3A3D; color: #F0EFED; font-weight: 500; }
   .donut-row { display: flex; align-items: center; gap: 20px; }
   .donut-wrap { position: relative; width: 140px; height: 140px; flex: none; }
   .donut-wrap svg { transform: rotate(-90deg); }
+  .donut-wrap circle { stroke-width: 11px; }
   .donut-center {
     position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; text-align: center; cursor: default;
+    pointer-events: none;
   }
-  .donut-center .amount { font-size: 21px; font-weight: 700; }
-  .donut-center .unit { font-size: 11px; color: #9AA0AC; margin-top: 2px; }
+  .donut-center .amount, .donut-center .unit { pointer-events: auto; }
+  #arcs circle, .legend-item { transition: opacity .15s ease; }
+  .donut-row.dimming #arcs circle, .donut-row.dimming .legend-item { opacity: .3; }
+  .donut-row.dimming #arcs circle.active, .donut-row.dimming .legend-item.active { opacity: 1; }
+  .donut-wrap .donut-mask { stroke-width: 13px; }
+  .donut-mask { display: none; }
+  .intro .donut-mask { display: block; animation: donut-reveal .5s ease-out forwards; }
+  .intro .bar .fill, .intro .track .seg { transform-origin: left center; animation: bar-grow .5s ease-out both; }
+  .intro .trend svg rect { transform-box: fill-box; transform-origin: bottom center; animation: trend-grow .5s ease-out both; }
+  @keyframes donut-reveal { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -365; } }
+  @keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes trend-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+  @keyframes pulse-text { 0%, 100% { color: #E5625E; } 50% { color: #FF9A94; } }
+  @keyframes pulse-bar { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+  .donut-center .amount { font-size: 21px; font-weight: 600; line-height: 1.2; }
+  .donut-center .unit { font-size: 11px; color: #9B9A97; margin-top: 2px; }
   .legend { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .legend-item { display: flex; align-items: center; font-size: 13px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; flex: none; }
-  .legend-name { flex: 1; color: #C7CBD4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .legend-amount { font-weight: 600; margin-left: 6px; }
-  .empty-note { font-size: 12px; color: #9AA0AC; text-align: center; padding: 8px 0 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; flex: none; }
+  .legend-name { flex: 1; color: #BDBCB9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .legend-amount { font-weight: 500; margin-left: 6px; }
+  .empty-note, .unpriced-note { font-size: 12px; color: #9B9A97; text-align: center; padding: 8px 0 10px; }
+  #quota { display: grid; grid-template-columns: 1fr; padding: 4px 18px; }
+  .pool { display: flex; flex-direction: column; min-width: 0; padding: 14px 0; }
+  .pool + .pool { border-top: 1px solid #2E2E31; }
+  .pool-name { display: flex; align-items: center; font-size: 15px; font-weight: 600; }
+  .pool-note { color: #9B9A97; font-size: 11px; margin-top: 2px; }
+  .pool-error { color: var(--yellow); font-size: 13px; margin-top: 12px; overflow-wrap: anywhere; }
+  .use { margin-top: 14px; }
+  .use-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #BDBCB9; }
+  .use-warn { color: var(--red); white-space: nowrap; }
+  .use-val { font-size: 34px; font-weight: 600; line-height: 1.25; }
+  .use-val.full { color: var(--red); }
+  .use-val.full.breathe { animation: pulse-text 2.4s ease-in-out 2; }
+  .use-val.stale { color: #9B9A97; }
+  .use-reset { font-size: 14px; font-weight: 500; margin-top: 8px; }
+  .use-at { font-size: 12px; color: #9B9A97; margin-top: 1px; }
+  .more {
+    display: flex; align-items: center; justify-content: center; gap: 6px; align-self: center; justify-self: center;
+    padding: 6px 14px; border: none; border-radius: 7px; background: none; color: #BDBCB9; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .more:hover { background: #29292C; }
+  .more.open .chev { transform: rotate(180deg); }
+  .stack:not(.open) #spendCard, .stack:not(.open) #providerCards { display: none !important; }
   .caret {
     display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%;
-    margin-top: 12px; padding: 6px 0 0; border: none; border-top: 1px solid #33363F; background: none;
-    color: #6C7079; font: inherit; font-size: 11px; cursor: pointer;
+    margin-top: 12px; padding: 6px 0 0; border: none; border-top: 1px solid #2E2E31; background: none;
+    color: #9B9A97; font: inherit; font-size: 11px; cursor: pointer;
   }
-  .caret:hover { color: #C7CBD4; }
-  .caret .chev { transition: transform .15s; }
+  .caret:hover { color: #BDBCB9; }
   .caret.open .chev { transform: rotate(180deg); }
   .expand { display: none; padding-top: 10px; }
   .expand.open { display: block; }
-  .sub-title { font-size: 11px; color: #9AA0AC; margin-bottom: 8px; }
+  .sub-title { font-size: 11px; color: #9B9A97; margin-bottom: 8px; }
   .token-list { display: flex; flex-direction: column; gap: 10px; }
   .token-item { font-size: 12px; }
   .row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px; }
-  .row-name { display: flex; align-items: center; color: #C7CBD4; }
-  .row-nums { color: #E7E9EE; font-weight: 600; }
-  .token-cached { color: #6C7079; font-weight: 400; margin-left: 6px; }
-  .track { background: #2C2F38; border-radius: 6px; height: 6px; overflow: hidden; display: flex; position: relative; }
+  .row-name { display: flex; align-items: center; color: #BDBCB9; }
+  .row-nums { color: #F0EFED; font-weight: 500; }
+  .token-cached { color: #9B9A97; font-weight: 400; margin-left: 6px; }
+  .track { background: #2E2E31; border-radius: 3px; height: 5px; overflow: hidden; display: flex; position: relative; }
   .track .seg { height: 100%; flex: none; }
-  .track .seg.cached { opacity: .55; }
+  .track .seg.cached { opacity: .45; }
   .prov-head { display: flex; align-items: center; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
-  .meter { font-size: 12px; margin-bottom: 12px; }
-  .meter-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
-  .meter-label { color: #C7CBD4; }
-  .meter-note { flex: 1; text-align: right; font-size: 11px; white-space: nowrap; }
-  .meter-val { font-weight: 600; min-width: 34px; text-align: right; }
-  .bar { position: relative; background: #2C2F38; border-radius: 6px; height: 7px; }
-  .bar .fill { height: 100%; border-radius: 6px; }
-  .bar .tick { position: absolute; top: -3px; width: 2px; height: 13px; background: #E7E9EE; border-radius: 1px; opacity: .7; }
-  .meter-reset { color: #6C7079; font-size: 11px; margin-top: 5px; }
-  .quota-error { font-size: 12px; color: var(--yellow); margin-bottom: 12px; }
+  .use .bar { margin-top: 4px; }
+  .bar { position: relative; background: #2E2E31; border-radius: 3px; height: 5px; }
+  .bar.full { background: var(--red); }
+  .bar .fill { height: 100%; border-radius: 3px; }
+  .bar.breathe { animation: pulse-bar 2.4s ease-in-out 2; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .roll { display: inline-block; position: relative; clip-path: inset(0); }
+  .roll i { display: inline-block; font-style: normal; animation: roll-in .5s ease-out both; }
+  .roll::before { content: attr(data-old); position: absolute; left: 0; top: 0; animation: roll-out .5s ease-out both; }
+  @keyframes roll-in { from { transform: translateY(var(--from)); } to { transform: none; } }
+  @keyframes roll-out { from { transform: none; } to { transform: translateY(calc(var(--from) * -1)); } }
+  @media (prefers-reduced-motion: reduce) {
+    .intro .donut-mask { display: none; animation: none; }
+    .intro .bar .fill, .intro .track .seg, .intro .trend svg rect,
+    .breathe { animation: none !important; }
+    #arcs circle, .legend-item { transition: none; }
+  }
   .trend { margin-top: 4px; }
   .trend svg { display: block; width: 100%; height: 36px; }
-  .trend-caption { display: flex; justify-content: space-between; font-size: 11px; color: #6C7079; margin-bottom: 4px; }
+  .trend svg rect { opacity: 1; }
+  .trend svg rect:not(:last-child) { fill: #55555A; }
+  .trend-caption { display: flex; justify-content: space-between; font-size: 11px; color: #9B9A97; margin-bottom: 4px; }
   .spend-row {
     position: relative; display: flex; justify-content: space-between; font-size: 12px;
     padding: 5px 6px; margin: 0 -6px; border-radius: 6px;
   }
   .spend-row .row-nums { font-weight: 500; }
   .spend-row.has-models { cursor: default; }
-  .spend-row.has-models:hover { background: #2C2F38; }
-  .spend-row .nodata { color: #6C7079; font-weight: 400; }
+  .spend-row.has-models:hover, .spend-row.has-models:focus, .spend-row.has-models:focus-within { background: #29292C; }
+  .spend-row .nodata { color: #9B9A97; font-weight: 400; }
   .popover {
     display: none; position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; width: 250px;
-    background: #2C2F38; border: 1px solid #3A3D47; border-radius: 10px; padding: 10px 12px;
+    background: #29292C; border: 1px solid #3F3F43; border-radius: 10px; padding: 10px 12px;
     box-shadow: 0 8px 24px rgba(0,0,0,.45);
   }
-  .spend-row.has-models:hover .popover { display: block; }
+  .spend-row.has-models:hover .popover, .spend-row.has-models:focus .popover, .spend-row.has-models:focus-within .popover { display: block; }
   .pm { margin-bottom: 8px; }
   .pm:last-child { margin-bottom: 0; }
   .pm-line { display: flex; justify-content: space-between; gap: 8px; }
-  .pm-name { color: #E7E9EE; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pm-sub { color: #9AA0AC; font-size: 11px; margin: 1px 0 3px; }
+  .pm-name { color: #F0EFED; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pm-sub { color: #9B9A97; font-size: 11px; margin: 1px 0 3px; }
   .pm .track { height: 3px; }
-  .hint { font-size: 11px; color: #6C7079; margin-top: 8px; }
+  .hint { font-size: 11px; color: #9B9A97; margin-top: 8px; }
   .plan {
-    margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: #2C2F38;
-    color: #9AA0AC; font-size: 11px; font-weight: 500;
+    margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: #2E2E31;
+    color: #9B9A97; font-size: 11px; font-weight: 500;
   }
-  .grants { margin-top: 6px; padding-top: 8px; border-top: 1px solid #33363F; }
-  .footer { font-size: 11px; color: #6C7079; text-align: center; padding: 2px 0 8px; }
+  .grants { margin-top: 2px; }
+  .footer { font-size: 11px; color: #9B9A97; text-align: center; padding: 2px 0 8px; }
+  @media (min-width: 700px) and (max-width: 1099px) {
+    .stack { max-width: 900px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+    #quota, .more, .footer { grid-column: 1 / -1; }
+    #quota { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+    .pool:nth-child(2) { border-top: none; }
+  }
   /* 寬螢幕一頁呈現：左欄總花費，右邊每家工具一欄；窄螢幕維持單欄 */
   /* 卡片撐滿視窗高度、收合內容直接展開，趨勢圖吃掉剩餘高度；內容超過一頁時才捲動 */
   @media (min-width: 1100px) {
@@ -1120,32 +1193,41 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack {
       max-width: none; display: grid; gap: 12px; align-items: stretch;
       grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
-      /* 前四列給工具卡片的標題／額度區／趨勢圖／花費區共用（subgrid），三張卡各區塊起點對齊；最後一列是頁尾 */
-      grid-template-rows: auto auto 1fr auto auto; min-height: calc(100vh - 16px);
+      /* 第 1 列為額度、第 2 列為明細按鈕；第 3~6 列給工具卡片的標題／額度區／趨勢圖／花費區共用（subgrid）；最後一列是頁尾 */
+      grid-template-rows: auto auto auto auto 1fr auto auto; min-height: calc(100vh - 16px);
     }
+    #quota { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; }
+    .pool { padding: clamp(14px, 3vh, 30px) 24px; }
+    .pool + .pool { border-top: none; border-left: 1px solid #2E2E31; }
+    .pool-name { font-size: 16px; }
+    .use { flex: 1; display: flex; flex-direction: column; justify-content: center; margin-top: 0; }
+    .use-val { font-size: clamp(40px, 9vh, 88px); }
+    .use .bar { height: 6px; }
+    .use-reset { font-size: clamp(15px, 2.8vh, 20px); margin-top: 10px; }
+    .use-at { font-size: 13px; }
+    .stack:not(.open) { grid-template-rows: 1fr auto auto; row-gap: 6px; }
+    .stack.open { min-height: 0; }
+    .stack.open .use { padding: 12px 0; }
+    .more { grid-column: 1 / -1; }
     .footer { grid-column: 1 / -1; padding: 0; }
-    #spendCard { grid-row: 1 / span 4; }
-    #providerCards .card { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; row-gap: 0; }
+    #spendCard { grid-row: 3 / span 4; }
+    #providerCards .card { display: grid; grid-row: 3 / span 4; grid-template-rows: subgrid; row-gap: 0; }
     .card { display: flex; flex-direction: column; padding: 12px 14px 10px; }
     .card-head, .prov-head { margin-bottom: 8px; }
     .tabs { margin-bottom: 10px; }
-    .meter { margin-bottom: 7px; }
-    .meter-head { margin-bottom: 3px; }
-    .meter-reset { margin-top: 3px; }
-    .quota-error { margin-bottom: 8px; }
     .caret { display: none; }
-    .expand { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid #33363F; }
+    .expand { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid #2E2E31; }
     .sub-title { margin-bottom: 4px; }
     .spend-row { padding: 3px 6px; }
-    .grants { margin-top: 4px; padding-top: 4px; }
+    .grants { margin-top: 0; }
     .hint { margin-top: 4px; }
     .token-list { gap: 6px; }
     .trend { flex: 1; display: flex; flex-direction: column; min-height: 44px; max-height: 160px; margin-bottom: 8px; }
     .trend svg { flex: 1; height: auto; min-height: 24px; }
-    #spendCard > .expand { margin-top: auto; }  /* 總花費卡：多出的空間放在明細上方，明細貼底 */    .expand .spend-row { font-size: 14px; padding: 5px 6px; }
+    #spendCard > .expand { margin-top: auto; }  /* 總花費卡：多出的空間放在明細上方，明細貼底 */    .expand .spend-row { font-size: 13px; padding: 5px 6px; }
     .expand .sub-title { font-size: 12px; }
     #spendCard .donut-row { flex: 1; min-height: 120px; gap: 14px; }
-    #spendCard .donut-wrap { width: clamp(110px, 24vh, 190px); height: clamp(110px, 24vh, 190px); }
+    #spendCard .donut-wrap { width: clamp(110px, 26vh, 200px); height: clamp(110px, 26vh, 200px); }
     #spendCard .donut-wrap svg { width: 100%; height: 100%; }
     #spendCard .donut-center .amount { font-size: 28px; }
     #spendCard .donut-center .unit { font-size: 12px; }
@@ -1155,6 +1237,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </head>
 <body>
   <div class="stack">
+    <section class="card" id="quota" aria-label="額度使用率與重置時間"></section>
+    <button type="button" class="more" id="more"><span>費用與用量明細</span><span class="chev">▾</span></button>
     <section class="card" id="spendCard">
       <div class="card-head">
         <select id="metric" aria-label="指標"></select>
@@ -1164,8 +1248,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="donut-row">
         <div class="donut-wrap">
           <svg width="140" height="140" viewBox="0 0 140 140">
-            <circle cx="70" cy="70" r="58" fill="none" stroke="#33363F" stroke-width="15"></circle>
+            <circle cx="70" cy="70" r="58" fill="none" stroke="#2E2E31" stroke-width="15"></circle>
             <g id="arcs"></g>
+            <circle class="donut-mask" cx="70" cy="70" r="58" fill="none" stroke="#2E2E31" stroke-width="16" stroke-dasharray="365" stroke-dashoffset="0"></circle>
           </svg>
           <div class="donut-center" id="donutCenter">
             <div class="amount" id="centerAmount"></div>
@@ -1175,6 +1260,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="legend" id="legend"></div>
       </div>
       <div class="empty-note" id="emptyNote" style="display:none;">這個區間沒有用量資料</div>
+      <div class="unpriced-note" id="unpricedNote" style="display:none;"></div>
       <button class="caret" data-expand="tokens"><span>Token 明細</span><span class="chev">▾</span></button>
       <div class="expand" data-panel="tokens">
         <div class="sub-title">input / output，灰字為 cached；長條淡色段為 cached</div>
@@ -1191,13 +1277,13 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("srd." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("srd." + k, JSON.stringify(v)); } catch (e) {} },
 };
-const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["last30", "30 Days"]];
-const METRICS = { cost: "Cost", cpm: "Cost per MTok", tokens: "Tokens" };
+const PERIODS = [["today", "今天"], ["yesterday", "昨天"], ["last30", "近 30 天"]];
+const METRICS = { cost: "費用", cpm: "每百萬 token 費用", tokens: "Token 數" };
 let period = store.get("period", "today");
 let metric = store.get("metric", "tokens");
 if (!PERIODS.some(p => p[0] === period)) period = "today";
 if (!METRICS[metric]) metric = "tokens";
-const BLUE = "#4C8DF6", YELLOW = "#E5A54B", RED = "#E5484D";
+const BLUE = "#C6C5C1", YELLOW = "#E0A93F", RED = "#E5625E";
 const CIRC = 2 * Math.PI * 58;
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
@@ -1220,7 +1306,7 @@ function fmtAt(t) {
 
 // ---------- 收合（記住開關狀態） ----------
 function setupCaret(btn, panel, key) {
-  const apply = open => { btn.classList.toggle("open", open); panel.classList.toggle("open", open); };
+  const apply = open => { btn.classList.toggle("open", open); btn.setAttribute("aria-expanded", open); panel.classList.toggle("open", open); };
   apply(store.get("open." + key, false));
   btn.onclick = () => { const open = !panel.classList.contains("open"); store.set("open." + key, open); apply(open); };
 }
@@ -1235,7 +1321,8 @@ metricEl.onchange = () => { metric = metricEl.value; store.set("metric", metric)
 
 const tabsEl = document.getElementById("tabs");
 PERIODS.forEach(([key, label]) => {
-  const el = document.createElement("div");
+  const el = document.createElement("button");
+  el.type = "button";
   el.className = "tab"; el.textContent = label; el.dataset.key = key;
   el.onclick = () => { period = key; store.set("period", period); renderSpend(); };
   tabsEl.appendChild(el);
@@ -1245,7 +1332,8 @@ function metricValue(p) {
   const s = p.spend[period];
   if (metric === "cost") return s.cost;
   if (metric === "tokens") return s.tokens;
-  return s.cost > 0 && s.tokens > 0 ? s.cost / s.tokens * 1e6 : 0;
+  const pricedTokens = s.tokens - (s.unpriced_tokens || 0);
+  return s.cost > 0 && pricedTokens > 0 ? s.cost / pricedTokens * 1e6 : 0;
 }
 function fmtMetric(v) {
   if (metric === "cost") return fmtMoneyExact(v);
@@ -1254,52 +1342,79 @@ function fmtMetric(v) {
 }
 
 function renderSpend() {
-  [...tabsEl.children].forEach(el => el.classList.toggle("active", el.dataset.key === period));
+  [...tabsEl.children].forEach(el => {
+    const active = el.dataset.key === period;
+    el.classList.toggle("active", active);
+    el.setAttribute("aria-pressed", active ? "true" : "false");
+  });
   const rows = DATA.providers.map(p => ({ p, v: metricValue(p) })).filter(r => r.v > 0).sort((a, b) => b.v - a.v);
   const total = rows.reduce((s, r) => s + r.v, 0);
   const amountEl = document.getElementById("centerAmount"), unitEl = document.getElementById("centerUnit");
   const centerEl = document.getElementById("donutCenter");
   document.getElementById("emptyNote").style.display = rows.length ? "none" : "block";
+  const unpricedTotal = DATA.providers.reduce((s, p) => s + (p.spend[period].unpriced_tokens || 0), 0);
+  const unpricedEl = document.getElementById("unpricedNote");
+  if ((metric === "cost" || metric === "cpm") && unpricedTotal > 0) {
+    unpricedEl.textContent = `另有 ${fmtTokens(unpricedTotal)} tokens 沒有單價，未計入`;
+    unpricedEl.style.display = "block";
+  } else {
+    unpricedEl.style.display = "none";
+  }
   if (!rows.length) {
     amountEl.textContent = "—"; unitEl.textContent = ""; centerEl.title = "";
   } else if (metric === "cost") {
     amountEl.textContent = total >= 1000 ? "$" + (total / 1000).toFixed(1) + "K" : "$" + total.toFixed(0);
-    unitEl.textContent = "dollars";
+    unitEl.textContent = "美元";
     centerEl.title = fmtMoneyExact(total) + "（本機紀錄估算）";
   } else if (metric === "tokens") {
     const big = total >= 1e9;
     amountEl.textContent = big ? (total / 1e9).toFixed(2) : (total / 1e6).toFixed(1);
-    unitEl.textContent = big ? "billion" : "million";
+    unitEl.textContent = big ? "十億" : "百萬";
     centerEl.title = total.toLocaleString("en-US") + " tokens";
   } else {
     const cost = rows.reduce((s, r) => s + r.p.spend[period].cost, 0);
-    const tokens = rows.reduce((s, r) => s + r.p.spend[period].tokens, 0);
-    const blended = cost / tokens * 1e6;
+    const tokens = rows.reduce((s, r) => s + (r.p.spend[period].tokens - (r.p.spend[period].unpriced_tokens || 0)), 0);
+    const blended = tokens > 0 ? cost / tokens * 1e6 : 0;
     amountEl.textContent = "$" + blended.toFixed(2);
-    unitEl.textContent = "MTok";
+    unitEl.textContent = "每百萬 token";
     centerEl.title = "整體平均 $" + blended.toFixed(4) + " / 百萬 tokens（本機紀錄估算）";
   }
+
+  amountEl.dataset.num = `total:${period}/${metric}`;
 
   // 每段依佔比；再小的佔比也保留看得見的細條，最後等比縮放回整圈
   const lens = rows.map(r => Math.max(r.v / total * CIRC, 3));
   const scale = lens.length ? CIRC / lens.reduce((s, l) => s + l, 0) : 1;
   const arcsEl = document.getElementById("arcs"), legendEl = document.getElementById("legend");
+  const rowEl = arcsEl.closest(".donut-row");
+  if (rowEl) rowEl.classList.remove("dimming");
+  const setHover = idx => {
+    if (!rowEl) return;
+    rowEl.classList.toggle("dimming", idx >= 0);
+    arcsEl.querySelectorAll("circle").forEach((el, j) => el.classList.toggle("active", j === idx));
+    legendEl.querySelectorAll(".legend-item").forEach((el, j) => el.classList.toggle("active", j === idx));
+  };
   arcsEl.innerHTML = ""; legendEl.innerHTML = "";
   let offset = 0;
   rows.forEach((r, i) => {
     const len = lens[i] * scale;
     const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     Object.entries({ cx: 70, cy: 70, r: 58, fill: "none", stroke: r.p.color, "stroke-width": 15,
-      "stroke-dasharray": `${len} ${CIRC - len}`, "stroke-dashoffset": -offset }).forEach(([k, v]) => c.setAttribute(k, v));
+      "stroke-dasharray": rows.length > 1 ? `${Math.max(len - 2, 1.5)} ${CIRC}` : `${CIRC} 0`, "stroke-dashoffset": -offset }).forEach(([k, v]) => c.setAttribute(k, v));
+    c.addEventListener("mouseenter", () => setHover(i));
+    c.addEventListener("mouseleave", () => setHover(-1));
     arcsEl.appendChild(c);
     offset += len;
     const item = document.createElement("div");
     item.className = "legend-item";
     item.innerHTML = `<span class="dot" style="background:${r.p.color}"></span>
       <span class="legend-name">${esc(r.p.name)}</span><span class="legend-amount">${fmtMetric(r.v)}</span>`;
+    item.addEventListener("mouseenter", () => setHover(i));
+    item.addEventListener("mouseleave", () => setHover(-1));
     legendEl.appendChild(item);
   });
   renderTokens();
+  saveNums();
 }
 
 function renderTokens() {
@@ -1335,13 +1450,13 @@ function pace(w, now) {
   const shortWin = w.secs && w.secs < 604800;
   const notStarted = w.not_started || (u === 0 && (!reset ||
     (shortWin && (reset <= now || reset - now >= w.secs * 1000 - 120000))));
-  const r = { u, color: BLUE, note: "", noteColor: "", tick: null, hover: "" };
-  if (notStarted) r.resetText = "尚未開始（送出第一則訊息後才開始計時）";
+  const r = { u, color: BLUE, note: "", hover: "", resetAt: "", stale: false };
+  if (notStarted) { r.resetText = "尚未開始計時"; r.resetAt = "送出第一則訊息後開始"; }
   else if (!reset) r.resetText = "重置時間未知";
-  else if (reset <= now) r.resetText = `已於 ${fmtAt(reset)} 重置，使用率待下次更新`;
-  else r.resetText = `${fmtDuration((reset - now) / 60000)}後重置（${fmtAt(reset)}）`;
+  else if (reset <= now) { r.resetText = "已重置"; r.resetAt = fmtAt(reset); r.stale = true; }
+  else { r.resetText = `${fmtDuration((reset - now) / 60000)}後重置`; r.resetAt = fmtAt(reset); }
 
-  if (u >= 99.5) { Object.assign(r, { color: RED, note: "🔥 已達上限", noteColor: RED, hover: "已達上限" }); return r; }
+  if (u >= 99.5) { Object.assign(r, { color: RED, note: "已達上限", hover: "已達上限" }); return r; }
   const L = (w.secs || 0) * 1000;
   const e = reset && L && reset > now ? 1 - (reset - now) / L : null;
   if (notStarted || u === 0 || e === null || e < 0.05) {
@@ -1352,102 +1467,114 @@ function pace(w, now) {
   if (proj <= 90) {
     r.hover = `照目前速度，重置時約剩 ${Math.round(100 - proj)}%`;
   } else if (100 - proj >= 1) {
-    Object.assign(r, { color: YELLOW, tick: e * 100, note: `約剩 ${Math.floor(100 - proj)}% 餘裕`, noteColor: YELLOW,
+    Object.assign(r, { color: YELLOW,
       hover: `照目前速度，重置時約用掉 ${Math.round(proj)}%` });
   } else {
     const start = reset - L;
     const runout = start + (now - start) * 100 / u;
-    Object.assign(r, { color: RED, tick: e * 100, noteColor: RED,
-      note: runout < reset - 60000 ? `🔥 預計 ${fmtDuration((runout - now) / 60000)}後用完` : "🔥",
+    Object.assign(r, { color: RED,
+      note: runout < reset - 60000 ? `預計 ${fmtDuration((runout - now) / 60000)}後用完` : "預計剛好用完",
       hover: proj > 100.5 ? `照目前速度，重置前會超出上限約 ${Math.round(proj - 100)}%` : "照目前速度，重置時約用掉 100%" });
   }
   return r;
 }
 
-function renderMeters(el, p) {
-  el.innerHTML = "";
-  const q = p.quota;
-  if (!q) return;
-  if (q.error) {
-    const err = document.createElement("div");
-    err.className = "quota-error";
-    err.textContent = q.error;  // 錯誤訊息可能含 <...>，不能當 HTML
-    el.appendChild(err);
-    return;
-  }
-  const now = Date.now();
-  q.windows.forEach(w => {
-    const r = pace(w, now);
-    const m = document.createElement("div");
-    m.className = "meter";
-    if (r.hover) m.title = r.hover;
-    m.innerHTML = `
-      <div class="meter-head">
-        <span class="meter-label">${esc(w.label)}</span>
-        <span class="meter-note" style="color:${r.noteColor}">${esc(r.note)}</span>
-        <span class="meter-val">${Math.round(r.u)}%</span>
-      </div>
-      <div class="bar"><div class="fill" style="width:${r.u}%;background:${r.color}"></div>${r.tick !== null ? `<div class="tick" style="left:calc(${r.tick.toFixed(1)}% - 1px)"></div>` : ""}</div>
-      <div class="meter-reset">${esc(r.resetText)}</div>`;
-    el.appendChild(m);
+// ---------- 額度：每個額度池一欄，各列 5 小時與每週 ----------
+function quotaPools(providers) {
+  return providers.flatMap(p => {
+    const q = p.quota, base = { color: p.color, note: "", error: "", windows: [] };
+    if (!q || q.error || !q.windows || !q.windows.length) return [{ ...base, name: p.name, error: (q && q.error) || "讀不到額度" }];
+    const groups = new Map();
+    q.windows.forEach(w => {
+      const m = (w.label || "").match(/^(.*?)\s*(5 小時|每週)$/);
+      const name = m && m[1] ? `${p.name.replace(/ CLI$/, "")} ${m[1]}` : p.name;
+      if (!groups.has(name)) groups.set(name, { ...base, name, note: q.note || "", windows: [] });
+      groups.get(name).windows.push({ w, label: m ? m[2] : w.label });
+    });
+    return [...groups.values()];
   });
-  if (q.note) {  // 資料來源提示（Pane 資料較舊、改用直讀等）
-    const note = document.createElement("div");
-    note.className = "meter-reset";
-    note.textContent = q.note;
-    el.appendChild(note);
-  }
-  // 每週用途、額度重置券跟額度有關，放在額度條下面（寬螢幕時這裡本來就有被 Antigravity 撐出的空白）
-  el.insertAdjacentHTML("beforeend", breakdownHtml(p) + grantsHtml(p));
+}
+
+function useHtml(pool, { w, label }, now) {
+  const r = pace(w, now), full = r.u >= 99.5 && !r.stale, key = esc(`${pool.name}/${label}`);
+  const alert = full ? ` data-alert="${key}"` : "";
+  return `<div class="use" title="${esc(r.hover)}">
+    <div class="use-label"><span>${esc(label)}已用</span><span class="use-warn">${r.stale ? "" : esc(r.note)}</span></div>
+    <div class="use-val${full ? " full" : ""}${r.stale ? " stale" : ""}" data-num="${key}"${alert}>${r.stale ? "待更新" : Math.round(r.u) + "%"}</div>
+    <div class="bar"${alert}><div class="fill" style="width:${r.stale ? 0 : r.u}%;background:${r.color}"></div></div>
+    <div class="use-reset">${esc(r.resetText)}</div>
+    <div class="use-at">${esc(r.resetAt) || "&nbsp;"}</div>
+  </div>`;
+}
+
+function renderQuota() {
+  const now = Date.now();
+  document.getElementById("quota").innerHTML = quotaPools(DATA.providers).map(pool => `<div class="pool">
+    <div class="pool-name"><span class="dot" style="background:${pool.color}"></span>${esc(pool.name)}</div>
+    ${pool.note ? `<div class="pool-note">${esc(pool.note)}</div>` : ""}
+    ${pool.error ? `<div class="pool-error">${esc(pool.error)}</div>` : pool.windows.map(x => useHtml(pool, x, now)).join("")}
+  </div>`).join("");
 }
 
 // ---------- 每家卡片 ----------
 function trendHtml(p) {
   const max = Math.max(0, ...p.trend.map(d => d.tokens));
-  if (!max) return `<div class="trend"><div class="trend-caption"><span>Usage Trend</span><span>近 30 天沒有用量</span></div></div>`;
+  if (!max) return `<div class="trend"><div class="trend-caption"><span>用量趨勢</span><span>近 30 天沒有用量</span></div></div>`;
   const peak = p.trend.reduce((a, b) => (b.tokens > a.tokens ? b : a));
   const bw = 300 / p.trend.length;
   const bars = p.trend.map((d, i) => {
     // 寬螢幕上 SVG 會被垂直拉伸（preserveAspectRatio=none），所以不加圓角、空白日只畫很薄的底線
     const h = d.tokens ? Math.max(1.2, d.tokens / max * 34) : 0.4;
     return `<rect x="${(i * bw + 1).toFixed(1)}" y="${(36 - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}"
-      fill="${p.color}" opacity="${d.tokens ? 0.9 : 0.25}"><title>${d.date.slice(5)}　${d.tokens ? fmtTokens(d.tokens) + " tokens" : "No data"}</title></rect>`;
+      fill="${p.color}" opacity="${d.tokens ? 0.9 : 0.25}"><title>${d.date.slice(5)}　${d.tokens ? fmtTokens(d.tokens) + " tokens" : "無資料"}</title></rect>`;
   }).join("");
   const range = `${p.trend[0].date.slice(5)} – ${p.trend[p.trend.length - 1].date.slice(5)}`;
   return `<div class="trend" title="峰值 ${peak.date.slice(5)}：${fmtTokens(peak.tokens)} tokens（${range}，本機紀錄）">
-    <div class="trend-caption"><span>Usage Trend</span><span>峰值 ${fmtTokens(peak.tokens)}</span></div>
+    <div class="trend-caption"><span>用量趨勢</span><span>峰值 ${fmtTokens(peak.tokens)}</span></div>
     <svg viewBox="0 0 300 36" preserveAspectRatio="none">${bars}</svg></div>`;
 }
 
 function modelsHtml(s) {
   const byCost = s.cost > 0;
   const total = byCost ? s.cost : s.tokens;
-  const models = s.models.filter(m => (byCost ? m.cost : m.tokens) > 0);
-  if (!models.length || !total) return "";
-  const shown = [], other = { name: "Other", cost: 0, tokens: 0 };
-  models.forEach((m, i) => {
-    const share = (byCost ? m.cost : m.tokens) / total;
-    if (i < 4 && share >= 0.05) shown.push(m); else { other.cost += m.cost; other.tokens += m.tokens; }
-  });
-  if (other.cost > 0 || other.tokens > 0) shown.push(other);
-  return `<div class="popover">` + shown.map(m => {
+  const unpricedModels = s.models.filter(m => m.unpriced);
+  const pricedModels = s.models.filter(m => !m.unpriced && (byCost ? m.cost : m.tokens) > 0);
+  if (!pricedModels.length && !unpricedModels.length) return "";
+  const shown = [], other = { name: "其他", cost: 0, tokens: 0 };
+  if (total > 0) {
+    pricedModels.forEach((m, i) => {
+      const share = (byCost ? m.cost : m.tokens) / total;
+      if (i < 4 && share >= 0.05) shown.push(m); else { other.cost += m.cost; other.tokens += m.tokens; }
+    });
+    if (other.cost > 0 || other.tokens > 0) shown.push(other);
+  }
+  const pricedHtml = shown.map(m => {
     const share = (byCost ? m.cost : m.tokens) / total * 100;
     return `<div class="pm">
       <div class="pm-line"><span class="pm-name">${esc(m.name)}</span><span>${fmtMoneyExact(m.cost)}</span></div>
       <div class="pm-sub">${share.toFixed(0)}% · ${fmtTokens(m.tokens)} tokens</div>
-      <div class="track"><div class="seg" style="width:${share.toFixed(1)}%;background:#9AA0AC"></div></div></div>`;
-  }).join("") + `</div>`;
+      <div class="track"><div class="seg" style="width:${share.toFixed(1)}%;background:#C6C5C1"></div></div></div>`;
+  }).join("");
+  const unpricedHtml = unpricedModels.map(m => `<div class="pm">
+      <div class="pm-line"><span class="pm-name">${esc(m.name)}</span><span>未計價</span></div>
+      <div class="pm-sub">${fmtTokens(m.tokens)} tokens</div></div>`).join("");
+  return `<div class="popover">${pricedHtml}${unpricedHtml}</div>`;
 }
 
 function spendRowsHtml(p) {
   return PERIODS.map(([key, label]) => {
     const s = p.spend[key];
     if (!s.cost && !s.tokens) {
-      return `<div class="spend-row"><span class="row-name">${label}</span><span class="row-nums nodata">No data</span></div>`;
+      return `<div class="spend-row"><span class="row-name">${label}</span><span class="row-nums nodata">無資料</span></div>`;
     }
     const pop = modelsHtml(s);
-    return `<div class="spend-row${pop ? " has-models" : ""}"><span class="row-name">${label}</span>
-      <span class="row-nums">${fmtMoneyExact(s.cost)} · ${fmtTokens(s.tokens)} tokens</span>${pop}</div>`;
+    const hasUnpriced = (s.unpriced_tokens || 0) > 0;
+    const titleAttr = hasUnpriced ? ` title="${esc(`另有 ${fmtTokens(s.unpriced_tokens)} tokens 的模型沒有單價，未計入金額`)}"` : "";
+    const nums = hasUnpriced && s.cost === 0
+      ? `未計價 · ${fmtTokens(s.tokens)} tokens`
+      : `${fmtMoneyExact(s.cost)}${hasUnpriced ? "＋" : ""} · ${fmtTokens(s.tokens)} tokens`;
+    return `<div class="spend-row${pop ? " has-models" : ""}"${pop ? ' tabindex="0"' : ""}${titleAttr}><span class="row-name">${label}</span>
+      <span class="row-nums">${nums}</span>${pop}</div>`;
   }).join("");
 }
 
@@ -1459,7 +1586,7 @@ function grantsHtml(p) {
       <div class="pm-line"><span class="pm-name">${esc(it.label)}</span><span>×${it.left}</span></div>
       <div class="pm-sub">${it.ends_at ? "期限 " + fmtAt(it.ends_at) : "無期限"}${it.usable_now ? " · 現在可用" : ""}</div></div>`).join("") +
     `<div class="pm-sub">在 Claude Code 執行 /rate-limit-options 使用</div></div>` : "";
-  return `<div class="grants"><div class="spend-row${pop ? " has-models" : ""}"><span class="row-name">額度重置券</span>
+  return `<div class="grants"><div class="spend-row${pop ? " has-models" : ""}"${pop ? ' tabindex="0"' : ""}><span class="row-name">額度重置券</span>
     <span class="row-nums${g.count ? "" : " nodata"}">${g.count} 張可用</span>${pop}</div></div>`;
 }
 
@@ -1470,13 +1597,12 @@ function breakdownHtml(p) {
   const used = rows.filter(r => r.pct > 0).sort((a, b) => b.pct - a.pct);
   const pop = `<div class="popover">` + rows.map(r => `<div class="pm">
       <div class="pm-line"><span class="pm-name">${esc(r.name)}</span><span>${Math.round(r.pct)}%</span></div>
-      <div class="track"><div class="seg" style="width:${Math.min(100, r.pct)}%;background:#9AA0AC"></div></div></div>`).join("") +
+      <div class="track"><div class="seg" style="width:${Math.min(100, r.pct)}%;background:#C6C5C1"></div></div></div>`).join("") +
     `<div class="pm-sub">佔本週用量的比例，不是佔額度</div></div>`;
-  return `<div class="grants"><div class="spend-row has-models"><span class="row-name">每週用途</span>
+  return `<div class="grants"><div class="spend-row has-models" tabindex="0"><span class="row-name">每週用途</span>
     <span class="row-nums">${used.map(r => `${esc(r.name)} ${Math.round(r.pct)}%`).join(" · ")}</span>${pop}</div></div>`;
 }
 
-const meterEls = [];
 function renderProviders() {
   const wrap = document.getElementById("providerCards");
   DATA.providers.forEach((p, i) => {
@@ -1485,7 +1611,7 @@ function renderProviders() {
     card.innerHTML = `
       <div class="prov-head"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${
         p.quota && p.quota.plan ? `<span class="plan">${esc(p.quota.plan)}</span>` : ""}</div>
-      <div class="meters"></div>
+      <div class="meters">${breakdownHtml(p) + grantsHtml(p)}</div>
       ${trendHtml(p)}
       <button class="caret" data-expand="prov${i}"><span>顯示更多</span><span class="chev">▾</span></button>
       <div class="expand" data-panel="prov${i}">
@@ -1493,17 +1619,70 @@ function renderProviders() {
         ${spendRowsHtml(p)}
       </div>`;
     wrap.appendChild(card);
-    meterEls.push([card.querySelector(".meters"), p]);
     setupCaret(card.querySelector(".caret"), card.querySelector(".expand"), p.name);
   });
 }
-function renderAllMeters() { meterEls.forEach(([el, p]) => renderMeters(el, p)); }
+// ---------- 動畫：警示呼吸、數字滾動（記在 sessionStorage，自動重新載入後接得上；存取失敗就不做動畫） ----------
+const session = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem("splitrail_" + k)); } catch (e) { return undefined; } },
+  set(k, v) { try { sessionStorage.setItem("splitrail_" + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+};
+const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const knownAlerts = new Set(session.get("alerts") || []);  // 已經提醒過、還沒解除的警示
+const alertStart = new Map();  // 本次載入才出現的警示 → 開始呼吸的時間
+function breatheAlerts() {
+  const els = [...document.querySelectorAll("[data-alert]")], keys = new Set(els.map(el => el.dataset.alert));
+  const now = document.timeline.currentTime || 0;
+  knownAlerts.forEach(k => { if (!keys.has(k)) { knownAlerts.delete(k); alertStart.delete(k); } });
+  keys.forEach(k => { if (!knownAlerts.has(k)) { knownAlerts.add(k); alertStart.set(k, now); } });
+  if (!session.set("alerts", [...knownAlerts])) return;
+  els.forEach(el => {
+    const start = alertStart.get(el.dataset.alert);
+    if (start === undefined || now - start >= 4800) return;
+    el.classList.add("breathe");
+    el.getAnimations().forEach(a => { a.startTime = start; });  // 每 30 秒重畫時相位接得上
+  });
+}
 
+const lastNums = session.get("nums") || {};
+const numEls = () => [...document.querySelectorAll("[data-num]")];
+function saveNums() {
+  const nums = session.get("nums") || {};
+  numEls().forEach(el => { nums[el.dataset.num] = el.textContent; });
+  session.set("nums", nums);
+}
+function rollNum(el, was) {
+  const text = el.textContent, up = parseFloat(text.replace(/[^\d.]/g, "")) >= parseFloat(was.replace(/[^\d.]/g, ""));
+  const old = was.padStart(text.length).slice(-text.length);
+  el.innerHTML = `<span class="sr">${esc(text)}</span><span aria-hidden="true">${[...text].map((ch, i) =>
+    /\d/.test(ch) && ch !== old[i] ? `<span class="roll" data-old="${/\d/.test(old[i]) ? old[i] : ""}" style="--from:${up ? "100%" : "-100%"}"><i>${ch}</i></span>` : esc(ch)).join("")}</span>`;
+  setTimeout(() => { if (el.querySelector(".roll")) el.textContent = text; }, 550);
+}
+function rollChangedNums() {
+  const changed = numEls().map(el => [el, lastNums[el.dataset.num]])
+    .filter(([el, was]) => was && was !== el.textContent && /\d/.test(was) && /\d/.test(el.textContent));
+  saveNums();
+  if (!CALM) changed.forEach(([el, was]) => rollNum(el, was));
+}
+
+function refreshQuota() {
+  renderQuota();
+  breatheAlerts();
+}
+
+setupCaret(document.getElementById("more"), document.querySelector(".stack"), "details");
 setupCaret(document.querySelector('[data-expand="tokens"]'), document.querySelector('[data-panel="tokens"]'), "tokens");
 renderSpend();
 renderProviders();
-renderAllMeters();
-setInterval(renderAllMeters, 30000);  // 倒數與 pace 每 30 秒更新；整頁每 5 分鐘重新載入新資料
+refreshQuota();
+rollChangedNums();
+if (!session.get("intro") && session.set("intro", 1)) {  // 開場只在這個分頁第一次打開時播
+  const root = document.documentElement, done = () => root.classList.remove("intro");
+  root.classList.add("intro");
+  setTimeout(done, 2000);
+  Promise.allSettled(document.getAnimations().filter(a => /-(reveal|grow)$/.test(a.animationName || "")).map(a => a.finished)).then(done);
+}
+setInterval(() => { refreshQuota(); saveNums(); }, 30000);  // 倒數與 pace 每 30 秒更新；整頁每 5 分鐘重新載入新資料
 document.getElementById("footer").textContent = "資料更新於 " + DATA.generated_at + " · 每 5 分鐘自動重新整理";
 
 // --serve 模式：每次載入頁面（含每 5 分鐘自動重新載入、手動按重新整理）都請伺服器在背景重抓資料，

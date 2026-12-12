@@ -1,9 +1,7 @@
 # Splitrail Dashboard
 
 彙總 Claude Code／Codex CLI／Antigravity CLI 三家 AI coding 工具的用量，產出仿
-[OpenUsage](https://www.openusage.ai/) 風格的視覺化網頁：總花費甜甜圈（可切換 Cost／Cost per
-MTok／Tokens）、每家的訂閱額度條（5 小時／每週，含重置倒數與 pace 預估）、近 30 天用量趨勢、
-分模型花費明細。
+[OpenUsage](https://www.openusage.ai/) 風格的視覺化網頁：首頁只放每個額度池的 5 小時／每週已用比例與重置時間（照目前速度會提前用完時以紅字提醒）；按「費用與用量明細」再展開總花費甜甜圈（可切換費用／每百萬 token 費用／Token 數）、近 30 天用量趨勢、分模型花費明細（無單價的模型會標示「未計價」，不計入金額）。
 
 ![儀表板截圖（示範資料）](docs/screenshot.png)
 
@@ -22,7 +20,7 @@ MTok／Tokens）、每家的訂閱額度條（5 小時／每週，含重置倒�
   超過 272K input 的長 context 單價。splitrail 這三項都沒處理；子 session 重播改用跨檔案累計值去重。
 - **Antigravity**：自行讀 `~/.gemini/antigravity*/conversations`（CLI、IDE、App 都算）。splitrail 3.10.1
   把 token 欄位解讀錯誤且只讀 CLI，數字不可用。
-- 單價寫在 `splitrail-dashboard.py` 的 `CODEX_PRICES`／`GEMINI_PRICES`，依官方價目頁核對（2026-09-28）；
+- 單價寫在 `splitrail-dashboard.py` 的 `CODEX_PRICES`／`GEMINI_PRICES`，依官方價目頁核對（2026-09-28、2026-12-12）；
   `codex-auto-review` 紀錄裡沒有實際模型，依推定以 gpt-5.5 計價。
 
 系統需求、逐項測試步驟、疑難排解與安全須知見 [docs/環境與測試說明.md](docs/環境與測試說明.md)。
