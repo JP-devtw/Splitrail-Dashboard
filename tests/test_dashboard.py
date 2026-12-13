@@ -179,7 +179,7 @@ if __name__ == "__main__":
 
 
 class TestDashboardRegressions(unittest.TestCase):
-    def render(self, page, now, protocol="http:", metric="cost"):
+    def render(self, page, now, protocol="http:"):
         import json
         import subprocess
 
@@ -199,27 +199,26 @@ const get = id => {
   return elements.get(id);
 };
 let refresh;
-vm.runInNewContext(input.script, {
+const sandbox = vm.createContext({
   Date: class extends Date { static now() { return Date.parse(input.now); } },
   document: { getElementById: get, querySelector: get, querySelectorAll: () => [], createElement: element,
-              createElementNS: element, timeline: { currentTime: 0 } },
+              createElementNS: element, addEventListener() {}, timeline: { currentTime: 0 } },
   localStorage: { getItem: () => null },
   sessionStorage: { getItem: key => key === "splitrail_intro" ? "1" : null },
   matchMedia: () => ({ matches: true }), setInterval(fn) { refresh = fn; },
   location: { protocol: input.protocol }, fetch: () => new Promise(() => {}),
 });
+vm.runInContext(input.script, sandbox);
 refresh();
-get("metric").value = input.metric;
-get("metric").onchange();
 console.log(JSON.stringify({
   quota: get("quota").innerHTML, warning: get("snapshotNotice").textContent,
   tabs: get("tabs").children.map(el => el.textContent),
-  amount: get("centerAmount").textContent,
-  spend: get("providerCards").children.map(el => el.innerHTML).join(""),
+  overview: get("usageBody").innerHTML,
+  detail: vm.runInContext('DATA.providers.length ? detailHtml(DATA.providers[0]) : ""', sandbox),
 }));
 """
         run = subprocess.run(
-            ["node", "-e", harness], input=json.dumps(dict(script=script, now=now, protocol=protocol, metric=metric)),
+            ["node", "-e", harness], input=json.dumps(dict(script=script, now=now, protocol=protocol)),
             encoding="utf-8", capture_output=True, env={**os.environ, "TZ": "UTC"},
         )
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -277,10 +276,10 @@ console.log(JSON.stringify({
         self.assertAlmostEqual(spend["cost"], 0.004)
         self.assertAlmostEqual(spend["models"][0]["raw_cost"], 0.004)
         page = dash.build_html(providers, today.isoformat() + " 21:00")
-        result = self.render(page, today.isoformat() + "T21:00:00Z", metric="cpm")
-        self.assertEqual(result["amount"], "$2.00")
-        self.assertIn("$0.00＋ · 3.0K tokens", result["spend"])
-        self.assertIn('gpt-6.2-sol</span><span>$0.00', result["spend"])
+        result = self.render(page, today.isoformat() + "T21:00:00Z")
+        self.assertIn('data-num="total:today/cpm">$2.00</span>', result["overview"])
+        self.assertRegex(result["overview"], r'<tr data-tool="Codex CLI">[\s\S]+?<div>3\.0K[\s\S]+?估計費用</span>\$0\.00＋</td>')
+        self.assertIn('gpt-6.2-sol</th><td>$0.00</td>', result["detail"])
 
     # Claude effort variants share their family's prices, including cached input.
     def test_antigravity_claude_prices(self):

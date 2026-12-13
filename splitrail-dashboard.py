@@ -1383,53 +1383,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   #snapshotNotice { color: var(--yellow); font-size: 13px; text-align: center; margin-bottom: 8px; }
   #snapshotNotice:empty { display: none; }
   .card { background: #1C1C1E; border: 1px solid transparent; border-radius: 14px; padding: 16px 18px 14px; }
-  .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .card-head select {
-    background: transparent; color: #F0EFED; border: none; font: inherit; font-size: 16px; font-weight: 600;
-    padding: 0; cursor: pointer; field-sizing: content;
+  .info { color: #BDBCB9; font-size: 13px; cursor: help; }
+  .tabs { display: flex; background: #121213; border-radius: 9px; padding: 3px; }
+  .tab, .detail-btn, .back-btn {
+    border: 0; border-radius: 7px; font: inherit; color: #CFCECB; cursor: pointer;
+    padding: 5px 9px; background: #2E2E31; white-space: nowrap;
   }
-  .card-head select option { background: #1C1C1E; }
-  .info { color: #9B9A97; font-size: 12px; cursor: help; }
-  .tabs { display: flex; background: #121213; border-radius: 9px; padding: 3px; margin-bottom: 16px; }
-  .tab {
-    flex: 1; text-align: center; padding: 5px 0; border-radius: 7px; font-size: 13px; border: none; background: transparent; font-family: inherit;
-    color: #9B9A97; cursor: pointer; user-select: none;
-  }
-  .tab:focus-visible, .caret:focus-visible, .more:focus-visible, .card-head select:focus-visible, .spend-row.has-models:focus-visible {
+  .tab { flex: 1; background: transparent; }
+  .tab.active, .detail-btn:hover, .back-btn:hover { background: #3A3A3D; color: #F0EFED; }
+  .tab:focus-visible, .more:focus-visible, .detail-btn:focus-visible, .back-btn:focus-visible, .info:focus-visible {
     outline: 2px solid var(--blue); outline-offset: 2px;
   }
-  .tab.active { background: #3A3A3D; color: #F0EFED; font-weight: 500; }
-  .donut-row { display: flex; align-items: center; gap: 20px; }
-  .donut-wrap { position: relative; width: 140px; height: 140px; flex: none; }
-  .donut-wrap svg { transform: rotate(-90deg); }
-  .donut-wrap circle { stroke-width: 11px; }
-  .donut-center {
-    position: absolute; inset: 0; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; text-align: center; cursor: default;
-    pointer-events: none;
-  }
-  .donut-center .amount, .donut-center .unit { pointer-events: auto; }
-  #arcs circle, .legend-item { transition: opacity .15s ease; }
-  .donut-row.dimming #arcs circle, .donut-row.dimming .legend-item { opacity: .3; }
-  .donut-row.dimming #arcs circle.active, .donut-row.dimming .legend-item.active { opacity: 1; }
-  .donut-wrap .donut-mask { stroke-width: 13px; }
-  .donut-mask { display: none; }
-  .intro .donut-mask { display: block; animation: donut-reveal .5s ease-out forwards; }
-  .intro .bar .fill, .intro .track .seg { transform-origin: left center; animation: bar-grow .5s ease-out both; }
-  .intro .trend svg rect { transform-box: fill-box; transform-origin: bottom center; animation: trend-grow .5s ease-out both; }
-  @keyframes donut-reveal { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -365; } }
+  .intro .bar .fill { transform-origin: left center; animation: bar-grow .5s ease-out both; }
   @keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-  @keyframes trend-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
   @keyframes pulse-text { 0%, 100% { color: #E5625E; } 50% { color: #FF9A94; } }
   @keyframes pulse-bar { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
-  .donut-center .amount { font-size: 21px; font-weight: 600; line-height: 1.2; }
-  .donut-center .unit { font-size: 11px; color: #9B9A97; margin-top: 2px; }
-  .legend { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .legend-item { display: flex; align-items: center; font-size: 13px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; flex: none; }
-  .legend-name { flex: 1; color: #BDBCB9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .legend-amount { font-weight: 500; margin-left: 6px; }
-  .empty-note, .unpriced-note { font-size: 12px; color: #9B9A97; text-align: center; padding: 8px 0 10px; }
   #quota { display: grid; grid-template-columns: 1fr; gap: 14px; }
   #quota.card { background: none; border: 0; padding: 0; }
   .pool {
@@ -1486,29 +1455,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   .more:hover { background: #29292C; }
   .more.open .chev { transform: rotate(180deg); }
-  .stack:not(.open) #spendCard, .stack:not(.open) #providerCards { display: none !important; }
-  .caret {
-    display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%;
-    margin-top: 12px; padding: 6px 0 0; border: none; border-top: 1px solid #2E2E31; background: none;
-    color: #9B9A97; font: inherit; font-size: 11px; cursor: pointer;
-  }
-  .caret:hover { color: #BDBCB9; }
-  .caret.open .chev { transform: rotate(180deg); }
-  .expand { display: none; padding-top: 10px; }
-  .expand.open { display: block; }
-  .sub-title { font-size: 11px; color: #9B9A97; margin-bottom: 8px; }
-  .token-list { display: flex; flex-direction: column; gap: 10px; }
-  .token-item { font-size: 12px; }
-  .row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px; }
-  .row-name { display: flex; align-items: center; color: #BDBCB9; }
-  .row-nums { color: #F0EFED; font-weight: 500; }
-  .token-cached { color: #9B9A97; font-weight: 400; margin-left: 6px; }
-  .track { background: #2E2E31; border-radius: 3px; height: 5px; overflow: hidden; display: flex; position: relative; }
-  .track .seg { height: 100%; flex: none; }
-  .track .seg.cached { opacity: .45; }
-  .prov-head { display: flex; align-items: center; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
-  .prov-name { white-space: nowrap; }
-  .prov-warning { margin-left: auto; padding-left: 6px; color: var(--yellow); font-size: 11px; line-height: 1.15; font-weight: 400; }
+  .stack:not(.open) #usageCard { display: none; }
   .use .bar { margin-top: 4px; height: 7px; border-radius: 4px; }
   .use .fill { border-radius: 4px; }
   .bar { position: relative; background: #2E2E31; border-radius: 3px; height: 5px; }
@@ -1522,42 +1469,94 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   @keyframes roll-in { from { transform: translateY(var(--from)); } to { transform: none; } }
   @keyframes roll-out { from { transform: none; } to { transform: translateY(calc(var(--from) * -1)); } }
   @media (prefers-reduced-motion: reduce) {
-    .intro .donut-mask { display: none; animation: none; }
-    .intro .ring-bar, .intro .bar .fill, .intro .track .seg, .intro .trend svg rect,
-    .breathe { animation: none !important; }
-    #arcs circle, .legend-item { transition: none; }
+    .intro .ring-bar, .intro .bar .fill, .breathe { animation: none !important; }
   }
-  .trend { margin-top: 4px; }
-  .trend svg { display: block; width: 100%; height: 36px; }
-  .trend svg rect { opacity: 1; }
-  .trend svg rect:not(:last-child) { fill: #55555A; }
-  .trend-caption { display: flex; justify-content: space-between; font-size: 11px; color: #9B9A97; margin-bottom: 4px; }
-  .spend-row {
-    position: relative; display: flex; justify-content: space-between; font-size: 12px;
-    padding: 5px 6px; margin: 0 -6px; border-radius: 6px;
+  #usageCard {
+    grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column;
+    padding: clamp(10px, 1.6vh, 24px) clamp(12px, 1.5vw, 30px);
+    font-size: clamp(12px, 1.8vh, 19px);
+    --usage-gap: clamp(6px, calc(2.4vh - 10px), 22px);
+    --usage-row-pad: clamp(3px, .7vh, 11px);
   }
-  .spend-row .row-nums { font-weight: 500; }
-  .spend-row.has-models { cursor: default; }
-  .spend-row.has-models:hover, .spend-row.has-models:focus, .spend-row.has-models:focus-within { background: #29292C; }
-  .spend-row .nodata { color: #9B9A97; font-weight: 400; }
-  .popover {
-    display: none; position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; width: 250px;
-    background: #29292C; border: 1px solid #3F3F43; border-radius: 10px; padding: 10px 12px;
-    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  .usage-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: var(--usage-gap); }
+  #usageHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+  #usageTitle, #usageDetail h3 { margin: 0; font-size: 1.16em; }
+  #usageBody { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  #usageTable { width: 100%; flex: 1; border-collapse: collapse; text-align: left; }
+  #usageTable th, #usageTable td { padding: var(--usage-row-pad) clamp(4px, .65vw, 14px); border-bottom: 1px solid #343437; }
+  #usageTable thead, .usage-muted { color: #BDBCB9; }
+  #usageTable thead th { font-weight: 500; }
+  #usageTable tbody th { font-weight: 600; }
+  #usageTable .c-tokens, #usageTable .c-cost, #usageTable .c-cpm { text-align: right; white-space: nowrap; }
+  #usageTable .c-action { text-align: right; }
+  #usageTable .c-trend { width: 28%; }
+  @media (min-width: 1100px) {
+    #usageTable { table-layout: fixed; }
+    #usageTable thead .c-tokens { width: 11%; }
+    #usageTable thead .c-cost { width: 10%; }
+    #usageTable thead .c-cpm { width: 14%; }
+    #usageTable thead th:last-child { width: 8%; }
   }
-  .spend-row.has-models:hover .popover, .spend-row.has-models:focus .popover, .spend-row.has-models:focus-within .popover { display: block; }
-  .pm { margin-bottom: 8px; }
-  .pm:last-child { margin-bottom: 0; }
-  .pm-line { display: flex; justify-content: space-between; gap: 8px; }
-  .pm-name { color: #F0EFED; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pm-sub { color: #9B9A97; font-size: 11px; margin: 1px 0 3px; }
-  .pm .track { height: 3px; }
-  .hint { font-size: 11px; color: #9B9A97; margin-top: 8px; }
-  .plan {
-    margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: #2E2E31;
-    color: #9B9A97; font-size: 11px; font-weight: 500;
+  #usageTable [data-tool="total"] > * { border-bottom: 0; font-weight: 600; }
+  .usage-tool { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; overflow-wrap: anywhere; }
+  .usage-tool .dot { align-self: center; margin-right: 0; }
+  .plan, .grant-chip { padding: 1px 7px; border-radius: 6px; background: #2E2E31; color: #CFCECB; font-weight: 500; }
+  .prov-warning { flex-basis: 100%; color: var(--yellow); font-weight: 400; overflow-wrap: anywhere; }
+  .usage-small, .plan, .grant-chip, .prov-warning { font-size: max(11px, .86em); }
+  .usage-share { background: #2E2E31; height: 4px; border-radius: 3px; margin: 4px 0 0 auto; width: 100%; }
+  .usage-share span { display: block; min-width: 3px; height: 100%; border-radius: inherit; }
+  .usage-note { margin: var(--usage-row-pad) 0 0; }
+  .usage-trend { display: flex; gap: 8px; align-items: center; color: #BDBCB9; }
+  .usage-trend svg { display: block; width: 100%; min-width: 0; height: clamp(24px, 4vh, 48px); }
+  .usage-trend span { flex: none; }
+  #usageTable .trend-peak { width: 9em; text-align: left; white-space: nowrap; }
+  #usageDetail { flex: 1; display: grid; grid-template-columns: 1.35fr 1fr 1.05fr; gap: var(--usage-gap); }
+  .usage-column { display: flex; flex-direction: column; gap: var(--usage-gap); min-width: 0; }
+  .usage-panel {
+    display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0;
+    padding: var(--usage-gap); background: #222224; border-radius: 9px; overflow-wrap: anywhere;
   }
-  .grants { margin-top: 2px; }
+  #usageDetail h3 { margin-bottom: var(--usage-row-pad); }
+  .usage-panel p { margin: var(--usage-row-pad) 0 0; }
+  .usage-panel code { font-family: inherit; white-space: nowrap; }
+  .model-table { width: 100%; border-collapse: collapse; text-align: right; }
+  .model-table th, .model-table td { padding: min(var(--usage-row-pad), 8px) 3px; border-bottom: 1px solid #343437; }
+  .model-table thead th { color: #BDBCB9; font-weight: 500; }
+  .model-table tbody th { font-weight: 400; }
+  .model-table th:first-child { text-align: left; }
+  .model-table td { white-space: nowrap; }
+  .usage-lines { list-style: none; margin: 0; padding: 0; }
+  .usage-lines li { padding: var(--usage-row-pad) 0; }
+  @media (min-width: 1100px) {
+    .grant-lines li { padding-block: calc(var(--usage-row-pad) / 2); }
+  }
+  .usage-pair { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 8px; }
+  #usageDetail .usage-trend { flex-direction: column; align-items: stretch; gap: var(--usage-row-pad); }
+  #usageDetail .usage-trend svg { height: clamp(44px, calc(16vh - 72px), 160px); }
+  .usage-mobile-label { display: none; }
+  @media (max-width: 699px) {
+    .tab, .detail-btn, .back-btn { min-height: 40px; }
+    #usageTable, #usageTable tbody { display: block; }
+    #usageTable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #usageTable tr { display: grid; padding: 8px 0; border-bottom: 1px solid #343437; }
+    #usageTable th, #usageTable td { border: 0; }
+    #usageTable tbody th { padding-bottom: 7px; }
+    #usageTable .c-tokens, #usageTable .c-cost, #usageTable .c-cpm {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: normal;
+    }
+    #usageTable .c-trend, #usageTable [data-tool="total"] .c-action { display: none; }
+    #usageTable .c-tokens > div { width: 48%; }
+    .usage-mobile-label { display: inline; text-align: left; color: #BDBCB9; }
+    #usageDetail { grid-template-columns: minmax(0, 1fr); }
+    .model-table { font-size: max(11px, .93em); }
+  }
+  @media (min-width: 700px) and (max-width: 1099px) {
+    #usageTable { font-size: min(14px, 1em); }
+    #usageTable .c-trend { display: none; }
+    #usageTable .usage-tool > span:not(.prov-warning) { white-space: nowrap; }
+    #usageDetail { grid-template-columns: 1.25fr 1fr; }
+    #usageDetail > :last-child { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   .footer { font-size: 11px; color: #9B9A97; text-align: center; padding: 2px 0 8px; }
   @media (min-width: 700px) and (max-width: 1099px) {
     #advice { max-width: 900px; }
@@ -1565,8 +1564,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     #quota, .more, .footer { grid-column: 1 / -1; }
     #quota { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  /* 寬螢幕一頁呈現：左欄總花費，右邊每家工具一欄；窄螢幕維持單欄 */
-  /* 卡片撐滿視窗高度、收合內容直接展開，趨勢圖吃掉剩餘高度；內容超過一頁時才捲動 */
   @media (min-width: 1100px) {
     /* 以 Windows 150% 縮放的 1920x1080 筆電為基準：瀏覽器 100% 時可用約 1280x560，要一頁放下 */
     body { height: 100vh; display: flex; flex-direction: column; padding: 12px 12px 4px; }
@@ -1580,8 +1577,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack {
       flex: 1; min-height: 0; max-width: none; display: grid; gap: 12px; align-items: stretch;
       grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
-      /* 第 1 列為額度、第 2 列為明細按鈕；第 3~6 列給工具卡片的標題／額度區／趨勢圖／花費區共用（subgrid）；最後一列是頁尾 */
-      grid-template-rows: auto auto auto auto 1fr auto auto;
+      grid-template-rows: 1fr auto auto;
     }
     #quota { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .pool { padding: clamp(14px, 3vh, 28px) 22px; }
@@ -1599,30 +1595,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack:not(.open) { grid-template-rows: 1fr auto auto; row-gap: 6px; }
     .more { grid-column: 1 / -1; }
     .footer { grid-column: 1 / -1; padding: 0; }
-    #spendCard { grid-row: 3 / span 4; }
-    #providerCards .card { display: grid; grid-row: 3 / span 4; grid-template-rows: subgrid; row-gap: 0; }
-    .card { display: flex; flex-direction: column; padding: 12px 14px 10px; }
-    .card-head, .prov-head { margin-bottom: 8px; }
-    .tabs { margin-bottom: 10px; }
-    .caret { display: none; }
-    .expand { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid #2E2E31; }
-    .sub-title { margin-bottom: 4px; }
-    .spend-row { padding: 3px 6px; }
-    .grants { margin-top: 0; }
-    .hint { margin-top: 4px; }
-    .token-list { gap: 6px; }
-    .trend { flex: 1; display: flex; flex-direction: column; min-height: 44px; max-height: 160px; margin-bottom: 8px; }
-    .trend svg { flex: 1; height: auto; min-height: 24px; }
-    #spendCard > .expand { margin-top: auto; }  /* 總花費卡：多出的空間放在明細上方，明細貼底 */    .expand .spend-row { font-size: 13px; padding: 5px 6px; }
-    .expand .sub-title { font-size: 12px; }
-    #spendCard .donut-row { flex: 1; min-height: 120px; gap: 14px; }
-    #spendCard .donut-wrap { width: clamp(110px, 26vh, 200px); height: clamp(110px, 26vh, 200px); }
-    #spendCard .donut-wrap svg { width: 100%; height: 100%; }
-    #spendCard .donut-center .amount { font-size: 28px; }
-    #spendCard .donut-center .unit { font-size: 12px; }
-    .popover { top: auto; bottom: calc(100% + 4px); }
-    /* 展開明細：上下兩排都放進一頁。額度卡改成圓環在左、重置時間在右；工具卡片對齊上方同一家的額度，總計放最右；按鈕與頁尾併成一行 */
-    .stack.open { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr auto auto; gap: 10px 12px; }
+    .stack.open { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: auto minmax(min-content, 1fr) auto; gap: 10px 12px; }
     .stack.open .pool { padding: clamp(8px, 1.8vh, 18px) 18px; }
     .stack.open .use.main { flex: none; flex-direction: row; justify-content: flex-start; gap: 16px; margin-top: clamp(4px, 1vh, 10px); text-align: left; }
     .stack.open .ring { width: clamp(80px, 15.5vh, 170px); }
@@ -1631,16 +1604,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack.open .use.sub { margin-top: 0; }
     .stack.open .use.sub .use-val { font-size: clamp(20px, 3.4vh, 30px); }
     .stack.open .use.sub .use-foot { margin-top: 3px; }
-    .stack.open #providerCards .card { grid-row: 2 / span 4; }
-    .stack.open #spendCard { grid-column: 4; grid-row: 2 / span 4; }
-    .stack.open .more { grid-row: 6; padding: 2px 14px; }
-    .stack.open .footer { grid-row: 6; justify-self: end; align-self: center; }
-    .stack.open .trend { max-height: none; }
-    .stack.open #spendCard .donut-row { min-height: 92px; gap: 10px; }
-    .stack.open #spendCard .legend-item { font-size: 12px; }
-    .stack.open #spendCard .donut-wrap { width: min(33%, clamp(92px, 17vh, 170px)); height: auto; aspect-ratio: 1; container-type: inline-size; }
-    .stack.open #spendCard .donut-center .amount { font-size: 20cqw; }
-    .stack.open #spendCard .donut-center .unit { font-size: max(10px, 9cqw); margin-top: 0; }
+    .stack.open .more { grid-row: 3; padding: 2px 14px; }
+    .stack.open .footer { grid-row: 3; justify-self: end; align-self: center; }
   }
   @media (min-width: 1100px) and (max-width: 1200px) {
     .pool, .stack.open .pool { padding-inline: 14px; }
@@ -1653,14 +1618,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .stack.open .pool { padding: 6px 14px; }
     .stack.open .ring { width: clamp(68px, 12vh, 130px); }
     .stack.open .use.sub .use-val { font-size: clamp(18px, 3vh, 26px); }
-    .stack.open .card { padding: 8px 12px 6px; }
-    .stack.open .card-head, .stack.open .prov-head { margin-bottom: 4px; }
-    .stack.open .tabs { margin-bottom: 6px; }
-    .stack.open .trend { min-height: 28px; margin-bottom: 4px; }
-    .stack.open .expand { margin-top: 4px; padding-top: 4px; }
   }
-  @media (min-width: 1280px) and (max-height: 600px) {
-    .stack.open:has(.prov-warning) { row-gap: 3px; }
+  @media (min-width: 1100px) and (max-height: 760px) {
+    #usageCard { --usage-gap: 6px; --usage-row-pad: 3px; padding-block: 8px; }
+    #usageDetail .usage-trend svg { height: 44px; }
+  }
+  @media (min-width: 1100px) and (min-height: 1000px) {
+    .stack.open .pool { padding-block: clamp(18px, calc(5vh - 32px), 32px); }
+    .stack.open .ring { width: clamp(155px, calc(30vh - 145px), 230px); }
+    #usageDetail .usage-panel > .usage-lines:not(.grant-lines) { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
   }
 </style>
 </head>
@@ -1670,35 +1636,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <div class="stack">
     <section class="card" id="quota" aria-label="額度使用率與重置時間"></section>
     <button type="button" class="more" id="more"><span>費用與用量明細</span><span class="chev">▾</span></button>
-    <section class="card" id="spendCard">
-      <div class="card-head">
-        <select id="metric" aria-label="指標"></select>
-        <span class="info" title="花費是用本機紀錄的 token 數乘上官方 API 單價估算，不是官方帳單（Claude 由 splitrail 計算，Codex／Antigravity 由本儀表板自行計算）。Tokens 含 input、output 與 cached。">ⓘ</span>
+    <section class="card" id="usageCard" aria-labelledby="usageTitle">
+      <div class="usage-head">
+        <div id="usageHeading"></div>
+        <div class="tabs" id="tabs" role="group" aria-label="統計期間"></div>
       </div>
-      <div class="tabs" id="tabs"></div>
-      <div class="donut-row">
-        <div class="donut-wrap">
-          <svg width="140" height="140" viewBox="0 0 140 140">
-            <circle cx="70" cy="70" r="58" fill="none" stroke="#2E2E31" stroke-width="15"></circle>
-            <g id="arcs"></g>
-            <circle class="donut-mask" cx="70" cy="70" r="58" fill="none" stroke="#2E2E31" stroke-width="16" stroke-dasharray="365" stroke-dashoffset="0"></circle>
-          </svg>
-          <div class="donut-center" id="donutCenter">
-            <div class="amount" id="centerAmount"></div>
-            <div class="unit" id="centerUnit"></div>
-          </div>
-        </div>
-        <div class="legend" id="legend"></div>
-      </div>
-      <div class="empty-note" id="emptyNote" style="display:none;">這個區間沒有用量資料</div>
-      <div class="unpriced-note" id="unpricedNote" style="display:none;"></div>
-      <button class="caret" data-expand="tokens"><span>Token 明細</span><span class="chev">▾</span></button>
-      <div class="expand" data-panel="tokens">
-        <div class="sub-title">input / output，灰字與淡色段為 cached</div>
-        <div class="token-list" id="tokenList"></div>
-      </div>
+      <div id="usageBody"></div>
     </section>
-    <div id="providerCards" style="display:contents"></div>
     <div class="footer" id="footer"></div>
   </div>
 
@@ -1724,16 +1668,11 @@ function renderSnapshotNotice() {
   document.getElementById("snapshotNotice").textContent = isDataStale()
     ? `這是 ${DATA.generated_at.slice(5)} 的資料${served ? "，正在等新資料" : ""}` : "";
 }
-const METRICS = { cost: "費用", cpm: "每百萬 token 費用", tokens: "Token 數" };
 let period = store.get("period", "today");
-let metric = store.get("metric", "tokens");
 if (!PERIODS.some(p => p[0] === period)) period = "today";
-if (!METRICS[metric]) metric = "tokens";
 const BLUE = "#C6C5C1", YELLOW = "#E0A93F", RED = "#E5625E";
-const CIRC = 2 * Math.PI * 58;
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
-function fmtMoney(n) { return n >= 1000 ? "$" + (n / 1000).toFixed(2) + "K" : "$" + n.toFixed(2); }
 function fmtMoneyExact(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function fmtTokens(n) {
   if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
@@ -1756,134 +1695,6 @@ function setupCaret(btn, panel, key) {
   const apply = open => { btn.classList.toggle("open", open); btn.setAttribute("aria-expanded", open); panel.classList.toggle("open", open); };
   apply(store.get("open." + key, false));
   btn.onclick = () => { const open = !panel.classList.contains("open"); store.set("open." + key, open); apply(open); };
-}
-
-// ---------- Total Spend 卡片 ----------
-const metricEl = document.getElementById("metric");
-Object.entries(METRICS).forEach(([k, label]) => {
-  const o = document.createElement("option"); o.value = k; o.textContent = label; metricEl.appendChild(o);
-});
-metricEl.value = metric;
-metricEl.onchange = () => { metric = metricEl.value; store.set("metric", metric); renderSpend(); };
-
-const tabsEl = document.getElementById("tabs");
-PERIODS.forEach(([key, label]) => {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.className = "tab"; el.textContent = label; el.dataset.key = key;
-  el.onclick = () => { period = key; store.set("period", period); renderSpend(); };
-  tabsEl.appendChild(el);
-});
-
-function metricValue(p) {
-  const s = p.spend[period];
-  if (metric === "cost") return s.cost;
-  if (metric === "tokens") return s.tokens;
-  const pricedTokens = s.tokens - (s.unpriced_tokens || 0);
-  return pricedTokens > 0 ? s.cost / pricedTokens * 1e6 : 0;
-}
-function fmtMetric(v) {
-  if (metric === "cost") return fmtMoneyExact(v);
-  if (metric === "tokens") return fmtTokens(v);
-  return "$" + v.toFixed(2);
-}
-
-function renderSpend() {
-  [...tabsEl.children].forEach(el => {
-    const active = el.dataset.key === period;
-    el.classList.toggle("active", active);
-    el.setAttribute("aria-pressed", active ? "true" : "false");
-  });
-  const rows = DATA.providers.map(p => ({ p, v: metricValue(p) })).filter(r => r.v > 0).sort((a, b) => b.v - a.v);
-  const total = rows.reduce((s, r) => s + r.v, 0);
-  const amountEl = document.getElementById("centerAmount"), unitEl = document.getElementById("centerUnit");
-  const centerEl = document.getElementById("donutCenter");
-  document.getElementById("emptyNote").style.display = rows.length ? "none" : "block";
-  const unpricedTotal = DATA.providers.reduce((s, p) => s + (p.spend[period].unpriced_tokens || 0), 0);
-  const unpricedEl = document.getElementById("unpricedNote");
-  if ((metric === "cost" || metric === "cpm") && unpricedTotal > 0) {
-    unpricedEl.textContent = `另有 ${fmtTokens(unpricedTotal)} tokens 沒有單價，未計入`;
-    unpricedEl.style.display = "block";
-  } else {
-    unpricedEl.style.display = "none";
-  }
-  if (!rows.length) {
-    amountEl.textContent = "—"; unitEl.textContent = ""; centerEl.title = "";
-  } else if (metric === "cost") {
-    amountEl.textContent = total >= 1000 ? "$" + (total / 1000).toFixed(1) + "K" : "$" + total.toFixed(0);
-    unitEl.textContent = "美元";
-    centerEl.title = fmtMoneyExact(total) + "（本機紀錄估算）";
-  } else if (metric === "tokens") {
-    const big = total >= 1e9;
-    amountEl.textContent = big ? (total / 1e9).toFixed(2) : (total / 1e6).toFixed(1);
-    unitEl.textContent = big ? "十億" : "百萬";
-    centerEl.title = total.toLocaleString("en-US") + " tokens";
-  } else {
-    const cost = rows.reduce((s, r) => s + r.p.spend[period].cost, 0);
-    const tokens = rows.reduce((s, r) => s + (r.p.spend[period].tokens - (r.p.spend[period].unpriced_tokens || 0)), 0);
-    const blended = tokens > 0 ? cost / tokens * 1e6 : 0;
-    amountEl.textContent = "$" + blended.toFixed(2);
-    unitEl.textContent = "每百萬 token";
-    centerEl.title = "整體平均 $" + blended.toFixed(4) + " / 百萬 tokens（本機紀錄估算）";
-  }
-
-  amountEl.dataset.num = `total:${period}/${metric}`;
-
-  // 每段依佔比；再小的佔比也保留看得見的細條，最後等比縮放回整圈
-  const lens = rows.map(r => Math.max(r.v / total * CIRC, 3));
-  const scale = lens.length ? CIRC / lens.reduce((s, l) => s + l, 0) : 1;
-  const arcsEl = document.getElementById("arcs"), legendEl = document.getElementById("legend");
-  const rowEl = arcsEl.closest(".donut-row");
-  if (rowEl) rowEl.classList.remove("dimming");
-  const setHover = idx => {
-    if (!rowEl) return;
-    rowEl.classList.toggle("dimming", idx >= 0);
-    arcsEl.querySelectorAll("circle").forEach((el, j) => el.classList.toggle("active", j === idx));
-    legendEl.querySelectorAll(".legend-item").forEach((el, j) => el.classList.toggle("active", j === idx));
-  };
-  arcsEl.innerHTML = ""; legendEl.innerHTML = "";
-  let offset = 0;
-  rows.forEach((r, i) => {
-    const len = lens[i] * scale;
-    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    Object.entries({ cx: 70, cy: 70, r: 58, fill: "none", stroke: r.p.color, "stroke-width": 15,
-      "stroke-dasharray": rows.length > 1 ? `${Math.max(len - 2, 1.5)} ${CIRC}` : `${CIRC} 0`, "stroke-dashoffset": -offset }).forEach(([k, v]) => c.setAttribute(k, v));
-    c.addEventListener("mouseenter", () => setHover(i));
-    c.addEventListener("mouseleave", () => setHover(-1));
-    arcsEl.appendChild(c);
-    offset += len;
-    const item = document.createElement("div");
-    item.className = "legend-item";
-    item.innerHTML = `<span class="dot" style="background:${r.p.color}"></span>
-      <span class="legend-name">${esc(r.p.name)}</span><span class="legend-amount">${fmtMetric(r.v)}</span>`;
-    item.addEventListener("mouseenter", () => setHover(i));
-    item.addEventListener("mouseleave", () => setHover(-1));
-    legendEl.appendChild(item);
-  });
-  renderTokens();
-  saveNums();
-}
-
-function renderTokens() {
-  const listEl = document.getElementById("tokenList");
-  listEl.innerHTML = "";
-  const entries = DATA.providers.map(p => ({ p, ...p.spend[period] })).filter(t => t.tokens > 0);
-  if (!entries.length) { listEl.innerHTML = `<div class="empty-note">這個區間沒有 token 紀錄</div>`; return; }
-  const max = Math.max(...entries.map(t => t.tokens));
-  entries.sort((a, b) => b.tokens - a.tokens).forEach(t => {
-    const item = document.createElement("div");
-    item.className = "token-item";
-    item.innerHTML = `
-      <div class="row-head">
-        <span class="row-name"><span class="dot" style="background:${t.p.color}"></span>${esc(t.p.name)}</span>
-        <span class="row-nums">${fmtTokens(t.in)} / ${fmtTokens(t.out)}<span class="token-cached">cached ${fmtTokens(t.cached)}</span></span>
-      </div>
-      <div class="track">
-        <div class="seg" style="width:${((t.in + t.out) / max * 100).toFixed(2)}%;background:${t.p.color}"></div>
-        <div class="seg cached" style="width:${(t.cached / max * 100).toFixed(2)}%;background:${t.p.color}"></div>
-      </div>`;
-    listEl.appendChild(item);
-  });
 }
 
 // ---------- 額度條 pace（依 OpenUsage 規則） ----------
@@ -2169,113 +1980,218 @@ function renderQuota() {
   }).join("");
 }
 
-// ---------- 每家卡片 ----------
-function trendHtml(p) {
-  const max = Math.max(0, ...p.trend.map(d => d.tokens));
-  if (!max) return `<div class="trend"><div class="trend-caption"><span>用量趨勢</span><span>近 30 天沒有用量</span></div></div>`;
-  const peak = p.trend.reduce((a, b) => (b.tokens > a.tokens ? b : a));
-  const bw = 300 / p.trend.length;
-  const bars = p.trend.map((d, i) => {
-    // 寬螢幕上 SVG 會被垂直拉伸（preserveAspectRatio=none），所以不加圓角、空白日只畫很薄的底線
-    const h = d.tokens ? Math.max(1.2, d.tokens / max * 34) : 0.4;
-    return `<rect x="${(i * bw + 1).toFixed(1)}" y="${(36 - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}"
-      fill="${p.color}" opacity="${d.tokens ? 0.9 : 0.25}"><title>${d.date.slice(5)}　${d.tokens ? fmtTokens(d.tokens) + " tokens" : "無資料"}</title></rect>`;
+// ---------- 依工具統計 ----------
+const usageHeading = document.getElementById("usageHeading");
+const usageBody = document.getElementById("usageBody");
+const tabsEl = document.getElementById("tabs");
+const fullTokens = n => n.toLocaleString("en-US") + " tokens";
+const fullMoney = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 12 });
+const isAntigravity = p => p.name === "Antigravity CLI";
+const toolName = p => isAntigravity(p) ? "Antigravity" : p.name;
+let detailProvider;
+
+function setupUsage() {
+  const saved = session.get("usageTool");
+  detailProvider = DATA.providers.find(p => p.name === saved);
+  PERIODS.forEach(([key, label]) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "tab";
+    tab.textContent = label;
+    tab.dataset.key = key;
+    tab.onclick = () => {
+      if (period === key) return;
+      period = key;
+      store.set("period", period);
+      renderUsage();
+      saveNums();
+    };
+    tabsEl.appendChild(tab);
+  });
+  usageBody.onclick = event => {
+    const button = event.target.closest(".detail-btn");
+    if (!button) return;
+    detailProvider = DATA.providers.find(p => p.name === button.closest("tr").dataset.tool);
+    session.set("usageTool", detailProvider.name);
+    renderUsage();
+    usageHeading.querySelector(".back-btn").focus();
+  };
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && detailProvider && document.querySelector(".stack.open")) {
+      event.preventDefault();
+      closeUsageDetail();
+    }
+  });
+  renderUsage();
+}
+
+function closeUsageDetail() {
+  const name = detailProvider.name;
+  detailProvider = undefined;
+  session.set("usageTool", null);
+  renderUsage();
+  [...usageBody.querySelectorAll(".detail-btn")].find(btn => btn.closest("tr").dataset.tool === name)?.focus();
+  saveNums();
+}
+
+function renderUsage() {
+  for (const tab of tabsEl.children) {
+    const active = tab.dataset.key === period;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-pressed", active);
+  }
+  usageHeading.innerHTML = detailProvider
+    ? `<button type="button" class="back-btn">← 回總覽</button><h2 id="usageTitle">${esc(toolName(detailProvider))}</h2>${toolLabelsHtml(detailProvider)}`
+    : `<h2 id="usageTitle">依工具統計</h2>
+      <span class="info" tabindex="0" title="花費是用本機紀錄的 token 數乘上官方 API 單價估算，不是官方帳單（Claude 由 splitrail 計算，Codex／Antigravity 由本儀表板自行計算）。Tokens 含 input、output 與 cached。">ⓘ</span>`;
+  if (detailProvider) usageHeading.querySelector(".back-btn").onclick = closeUsageDetail;
+  usageBody.innerHTML = detailProvider ? detailHtml(detailProvider) : usageTableHtml();
+}
+
+function grantChipHtml(p) {
+  const g = p.quota?.grants;
+  if (!g?.count) return "";
+  const items = g.items || [];
+  const available = items.reduce((sum, item) => sum + (item.usable_now ? item.left : 0), 0);
+  const suffix = items.some(item => item.left > 0 && !item.usable_now) ? `（${available} 張可用）` : "";
+  return `<span class="grant-chip">${esc(`重置券 ${g.count} 張${suffix}`)}</span>`;
+}
+
+function toolLabelsHtml(p) {
+  return `${isAntigravity(p) ? '<span class="usage-small usage-muted">兩池合計</span>' : ""}
+    ${p.quota?.plan ? `<span class="plan">${esc(p.quota.plan)}</span>` : ""}`;
+}
+
+function toolCellHtml(p) {
+  return `<div class="usage-tool"><span class="dot" style="background:${esc(p.color)}"></span>
+    <span>${esc(toolName(p))}</span>${toolLabelsHtml(p)}
+    ${grantChipHtml(p)}${p.warning ? `<span class="prov-warning">${esc(p.warning)}</span>` : ""}</div>`;
+}
+
+function spendCellsHtml(s, totalTokens, p) {
+  const unpriced = s.unpriced_tokens || 0;
+  const priced = s.tokens - unpriced;
+  const cpm = priced > 0 ? s.cost / priced * 1e6 : 0;
+  const status = !s.tokens ? "無資料" : !priced ? "未計價" : "";
+  const cost = status || fmtMoneyExact(s.cost) + (unpriced ? "＋" : "");
+  const costTitle = !s.tokens ? "無資料（$0.00）" : priced
+    ? fullMoney(s.cost) + (unpriced ? `，另有 ${fullTokens(unpriced)} 未計價` : "")
+    : `未計價（${fullTokens(unpriced)}）`;
+  const share = p && s.tokens > 0
+    ? `<div class="usage-share" aria-hidden="true"><span style="width:${esc(s.tokens / totalTokens * 100)}%;background:${esc(p.color)}"></span></div>` : "";
+  const number = (key, value) => p ? esc(value) : `<span data-num="${esc(`total:${period}/${key}`)}">${esc(value)}</span>`;
+  return `<td class="c-tokens" title="${esc(fullTokens(s.tokens))}"><span class="usage-mobile-label" aria-hidden="true">用量</span>
+      <div>${number("tokens", s.tokens ? fmtTokens(s.tokens) : "無資料")}${share}</div></td>
+    <td class="c-cost" title="${esc(costTitle)}"><span class="usage-mobile-label" aria-hidden="true">估計費用</span>${number("cost", cost)}</td>
+    <td class="c-cpm" title="${esc(status || fullMoney(cpm) + " / 百萬 tokens")}"><span class="usage-mobile-label" aria-hidden="true">每百萬 token 費用</span>${number("cpm", status || fmtMoneyExact(cpm))}</td>`;
+}
+
+function usageTableHtml() {
+  const total = { tokens: 0, cost: 0, unpriced_tokens: 0 };
+  for (const p of DATA.providers) {
+    const s = p.spend[period];
+    const unpriced = s.unpriced_tokens || 0;
+    total.tokens += s.tokens;
+    total.unpriced_tokens += unpriced;
+    if (s.tokens > unpriced) total.cost += s.cost;
+  }
+  const rows = DATA.providers.map(p => `<tr data-tool="${esc(p.name)}">
+    <th scope="row">${toolCellHtml(p)}</th>${spendCellsHtml(p.spend[period], total.tokens, p)}
+    <td class="c-trend">${trendHtml(p)}</td>
+    <td class="c-action"><button type="button" class="detail-btn" aria-label="${esc(`查看詳情：${toolName(p)}`)}">查看詳情</button></td></tr>`).join("");
+  return `<table id="usageTable" role="table" aria-labelledby="usageTitle">
+    <thead><tr><th scope="col">工具</th><th scope="col" class="c-tokens">用量</th><th scope="col" class="c-cost">估計費用</th>
+    <th scope="col" class="c-cpm">每百萬 token 費用</th><th scope="col" class="c-trend">近 30 天趨勢</th><th scope="col"><span class="sr">詳情</span></th></tr></thead>
+    <tbody>${rows}<tr data-tool="total"><th scope="row">合計</th>${spendCellsHtml(total, total.tokens)}
+      <td class="c-trend"></td><td class="c-action"></td></tr></tbody></table>
+    ${total.unpriced_tokens ? `<p class="usage-note usage-small usage-muted">${esc(`＋ 表示另有 ${fullTokens(total.unpriced_tokens)} 的模型沒有單價，未計入金額`)}</p>` : ""}`;
+}
+
+function trendHtml(p, detail = false) {
+  const days = p.trend;
+  const peak = days.reduce((max, day) => day.tokens > max.tokens ? day : max, { tokens: 0 });
+  const range = detail && days.length ? `<span>${esc(`${days[0].date} ～ ${days.at(-1).date}`)}</span>` : "";
+  if (!peak.tokens) return `<div class="usage-trend usage-small">${range}<span>近 30 天沒有用量</span></div>`;
+  const bars = days.map((day, i) => {
+    const height = day.tokens ? Math.max(1.2, day.tokens / peak.tokens * 48) : .4;
+    return `<rect x="${esc(i)}" y="${esc(48 - height)}" width=".72" height="${esc(height)}"
+      fill="${esc(p.color)}" opacity="${esc(day.tokens ? .9 : .3)}"><title>${esc(`${day.date}　${fullTokens(day.tokens)}`)}</title></rect>`;
   }).join("");
-  const range = `${p.trend[0].date.slice(5)} – ${p.trend[p.trend.length - 1].date.slice(5)}`;
-  return `<div class="trend" title="峰值 ${peak.date.slice(5)}：${fmtTokens(peak.tokens)} tokens（${range}，本機紀錄）">
-    <div class="trend-caption"><span>用量趨勢</span><span>峰值 ${fmtTokens(peak.tokens)}</span></div>
-    <svg viewBox="0 0 300 36" preserveAspectRatio="none">${bars}</svg></div>`;
+  const label = `峰值 ${detail ? peak.date + " · " : ""}${fmtTokens(peak.tokens)}${detail ? " tokens" : ""}`;
+  return `<div class="usage-trend usage-small">${range}
+    <svg viewBox="0 0 ${esc(days.length)} 48" preserveAspectRatio="none" role="img"
+      aria-label="${esc(`近 30 天用量，${peak.date} 峰值 ${fullTokens(peak.tokens)}`)}">${bars}</svg>
+    <span class="trend-peak">${esc(label)}</span></div>`;
 }
 
 function modelsHtml(s) {
   const byCost = s.cost > 0;
   const total = byCost ? s.cost : s.tokens;
-  const unpricedModels = s.models.filter(m => m.unpriced);
-  const pricedModels = s.models.filter(m => !m.unpriced)
-    .map(m => ({ ...m, cost: m.raw_cost })).filter(m => (byCost ? m.cost : m.tokens) > 0);
-  if (!pricedModels.length && !unpricedModels.length) return "";
-  const shown = [], other = { name: "其他", cost: 0, tokens: 0 };
-  if (total > 0) {
-    pricedModels.forEach((m, i) => {
-      const share = (byCost ? m.cost : m.tokens) / total;
-      if (i < 4 && share >= 0.05) shown.push(m); else { other.cost += m.cost; other.tokens += m.tokens; }
-    });
-    if (other.cost > 0 || other.tokens > 0) shown.push(other);
-  }
-  const pricedHtml = shown.map(m => {
-    const share = (byCost ? m.cost : m.tokens) / total * 100;
-    return `<div class="pm">
-      <div class="pm-line"><span class="pm-name">${esc(m.name)}</span><span>${fmtMoneyExact(m.cost)}</span></div>
-      <div class="pm-sub">${share.toFixed(0)}% · ${fmtTokens(m.tokens)} tokens</div>
-      <div class="track"><div class="seg" style="width:${share.toFixed(1)}%;background:#C6C5C1"></div></div></div>`;
-  }).join("");
-  const unpricedHtml = unpricedModels.map(m => `<div class="pm">
-      <div class="pm-line"><span class="pm-name">${esc(m.name)}</span><span>未計價</span></div>
-      <div class="pm-sub">${fmtTokens(m.tokens)} tokens</div></div>`).join("");
-  return `<div class="popover">${pricedHtml}${unpricedHtml}</div>`;
+  const unpriced = s.models.filter(m => m.unpriced);
+  const priced = s.models.filter(m => !m.unpriced && m.tokens > 0);
+  if (!priced.length && !unpriced.length) return '<p class="usage-muted">無資料</p>';
+  const shown = [], other = { name: "其他", raw_cost: 0, tokens: 0 };
+  const shareLabel = amount => {
+    const percent = total > 0 ? amount / total * 100 : 0;
+    const rounded = percent.toFixed(0);
+    return percent > 0 && rounded === "0" ? "<1%" : rounded + "%";
+  };
+  priced.forEach((m, i) => {
+    if (i < 4) shown.push(m);
+    else { other.raw_cost += m.raw_cost; other.tokens += m.tokens; }
+  });
+  if (other.tokens) shown.push(other);
+  const rows = shown.map(m => `<tr><th scope="row">${esc(m.name)}</th><td>${esc(fmtMoneyExact(m.raw_cost))}</td>
+    <td title="${esc(byCost ? "費用佔比" : "用量佔比")}">${esc(shareLabel(byCost ? m.raw_cost : m.tokens))}</td>
+    <td title="${esc(fullTokens(m.tokens))}">${esc(fmtTokens(m.tokens))}</td></tr>`).join("");
+  const unknownTokens = unpriced.reduce((sum, m) => sum + m.tokens, 0);
+  const unknown = unpriced.length ? `<tr><th scope="row" title="${esc(unpriced.map(m => m.name).join("、"))}">${esc(`未計價（${unpriced.length} 個模型）`)}</th>
+    <td>未計價</td><td>${esc(byCost ? "—" : shareLabel(unknownTokens))}</td>
+    <td title="${esc(fullTokens(unknownTokens))}">${esc(fmtTokens(unknownTokens))}</td></tr>` : "";
+  return `<table class="model-table"><thead><tr><th scope="col">模型</th><th scope="col">費用</th>
+    <th scope="col">佔比</th><th scope="col">tokens</th></tr></thead><tbody>${rows}${unknown}</tbody></table>`;
 }
 
-function spendRowsHtml(p) {
-  return PERIODS.map(([key, label]) => {
-    const s = p.spend[key];
-    if (!s.cost && !s.tokens) {
-      return `<div class="spend-row"><span class="row-name">${label}</span><span class="row-nums nodata">無資料</span></div>`;
-    }
-    const pop = modelsHtml(s);
-    const hasUnpriced = (s.unpriced_tokens || 0) > 0;
-    const titleAttr = hasUnpriced ? ` title="${esc(`另有 ${fmtTokens(s.unpriced_tokens)} tokens 的模型沒有單價，未計入金額`)}"` : "";
-    const nums = hasUnpriced && s.unpriced_tokens === s.tokens
-      ? `未計價 · ${fmtTokens(s.tokens)} tokens`
-      : `${fmtMoneyExact(s.cost)}${hasUnpriced ? "＋" : ""} · ${fmtTokens(s.tokens)} tokens`;
-    return `<div class="spend-row${pop ? " has-models" : ""}"${pop ? ' tabindex="0"' : ""}${titleAttr}><span class="row-name">${label}</span>
-      <span class="row-nums">${nums}</span>${pop}</div>`;
-  }).join("");
-}
-
-// 額度重置券：顯示可用張數，滑鼠移上看每張的內容與期限（同 OpenUsage 的 Rate Limit Resets，唯讀）
 function grantsHtml(p) {
-  const g = p.quota && p.quota.grants;
-  if (!g) return "";
-  const pop = g.items.length ? `<div class="popover">` + g.items.map(it => `<div class="pm">
-      <div class="pm-line"><span class="pm-name">${esc(it.label)}</span><span>×${it.left}</span></div>
-      <div class="pm-sub">${it.ends_at ? "期限 " + fmtAt(it.ends_at) : "無期限"}${it.usable_now ? " · 現在可用" : ""}</div></div>`).join("") +
-    (p.name.includes("Claude") ? `<div class="pm-sub">在 Claude Code 執行 /rate-limit-options 使用</div>` : "") + `</div>` : "";
-  return `<div class="grants"><div class="spend-row${pop ? " has-models" : ""}"${pop ? ' tabindex="0"' : ""}><span class="row-name">額度重置券</span>
-    <span class="row-nums${g.count ? "" : " nodata"}">${g.count} 張可用</span>${pop}</div></div>`;
+  const g = p.quota?.grants;
+  const hint = g?.count > 0 && p.name.includes("Claude") ? '<p class="usage-small usage-muted">在 Claude Code 執行 <code>/rate-limit-options</code> 使用</p>' : "";
+  let content;
+  if (!g) content = '<p class="usage-muted">未提供</p>';
+  else if (!g.count) content = '<p class="usage-muted">目前沒有</p>';
+  else if (!g.items?.length) content = `<p class="usage-muted">${esc(`有 ${g.count} 張，期限未提供`)}</p>`;
+  else {
+    const expires = item => item.ends_at ? new Date(item.ends_at).getTime() : Infinity;
+    const items = g.items.filter(item => item.left > 0).sort((a, b) => expires(a) - expires(b));
+    const rows = items.slice(0, 4).map(item => `<li>
+      <div class="usage-pair"><span>${esc(item.label + (item.left > 1 ? ` ×${item.left}` : ""))}</span><span>${esc(item.usable_now ? "現在可用" : "現在不可用")}</span></div>
+      <div class="usage-small usage-muted">${esc(item.ends_at ? "期限 " + fmtAt(item.ends_at) : "無期限")}</div></li>`);
+    const remaining = items.slice(4).reduce((sum, item) => sum + item.left, 0);
+    content = `<ul class="usage-lines grant-lines">${rows.join("")}</ul>
+      ${remaining ? `<p class="usage-small usage-muted">${esc(`另有 ${remaining} 張`)}</p>` : ""}`;
+  }
+  return `<section class="usage-panel"><h3>額度重置券</h3>${content}${hint}</section>`;
 }
 
-// 每週用途（Claude 才有）：直接列出有用量的用途，滑鼠移上看全部用途的比例條；比例是佔本週用量，不是佔額度
 function breakdownHtml(p) {
-  const rows = p.quota && p.quota.breakdown;
+  const rows = p.quota?.breakdown;
   if (!rows) return "";
   const used = rows.filter(r => r.pct > 0).sort((a, b) => b.pct - a.pct);
-  const pop = `<div class="popover">` + rows.map(r => `<div class="pm">
-      <div class="pm-line"><span class="pm-name">${esc(r.name)}</span><span>${Math.round(r.pct)}%</span></div>
-      <div class="track"><div class="seg" style="width:${Math.min(100, r.pct)}%;background:#C6C5C1"></div></div></div>`).join("") +
-    `<div class="pm-sub">佔本週用量的比例，不是佔額度</div></div>`;
-  return `<div class="grants"><div class="spend-row has-models" tabindex="0"><span class="row-name">每週用途</span>
-    <span class="row-nums">${used.map(r => `${esc(r.name)} ${Math.round(r.pct)}%`).join(" · ")}</span>${pop}</div></div>`;
+  const summary = used.map(r => `${r.name} 占 ${Math.round(r.pct)}%`).join("、");
+  return `<section class="usage-panel"><h3>每週用途</h3><p>${esc(summary ? `本週已用額度中，${summary}` : "本週沒有用量")}</p></section>`;
 }
 
-function renderProviders() {
-  const wrap = document.getElementById("providerCards");
-  DATA.providers.forEach((p, i) => {
-    const card = document.createElement("section");
-    card.className = "card";
-    card.innerHTML = `
-      <div class="prov-head"><span class="dot" style="background:${p.color}"></span><span class="prov-name">${esc(p.name)}</span>${
-        p.quota && p.quota.plan ? `<span class="plan">${esc(p.quota.plan)}</span>` : ""}${
-        p.warning ? `<span class="prov-warning">${esc(p.warning)}</span>` : ""}</div>
-      <div class="meters">${breakdownHtml(p) + grantsHtml(p)}</div>
-      ${trendHtml(p)}
-      <button class="caret" data-expand="prov${i}"><span>顯示更多</span><span class="chev">▾</span></button>
-      <div class="expand" data-panel="prov${i}">
-        <div class="sub-title" title="用本機紀錄的 token 數乘上官方 API 單價估算，不是實際帳單；滑鼠移到數字上看分模型明細">花費（估算，移上看分模型）</div>
-        ${spendRowsHtml(p)}
-      </div>`;
-    wrap.appendChild(card);
-    setupCaret(card.querySelector(".caret"), card.querySelector(".expand"), p.name);
-  });
+function detailHtml(p) {
+  const s = p.spend[period];
+  const parts = [["輸入", s.in], ["輸出", s.out], ["快取（重複使用的輸入）", s.cached]];
+  return `<div id="usageDetail" data-tool="${esc(p.name)}">
+    <section class="usage-panel"><h3>分模型</h3>${modelsHtml(s)}</section>
+    <div class="usage-column">${grantsHtml(p)}${breakdownHtml(p)}</div>
+    <div class="usage-column">
+      <section class="usage-panel"><h3>用量組成</h3><ul class="usage-lines">
+        ${parts.map(([label, n]) => `<li class="usage-pair"><span>${esc(label)}</span><span title="${esc(fullTokens(n))}">${esc(fmtTokens(n))}</span></li>`).join("")}
+      </ul></section>
+      <section class="usage-panel"><h3>近 30 天趨勢</h3>${trendHtml(p, true)}</section>
+    </div></div>`;
 }
 // ---------- 動畫：警示呼吸、數字滾動（記在 sessionStorage，自動重新載入後接得上；存取失敗就不做動畫） ----------
 const session = {
@@ -2326,9 +2242,7 @@ function refreshQuota() {
 }
 
 setupCaret(document.getElementById("more"), document.querySelector(".stack"), "details");
-setupCaret(document.querySelector('[data-expand="tokens"]'), document.querySelector('[data-panel="tokens"]'), "tokens");
-renderSpend();
-renderProviders();
+setupUsage();
 renderSnapshotNotice();
 refreshQuota();
 rollChangedNums();
